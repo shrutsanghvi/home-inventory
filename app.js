@@ -51,14 +51,8 @@
 
   /* ==================== DOM REFS ==================== */
   const el = {
-    setupView: document.getElementById('setup-view'),
     authView: document.getElementById('auth-view'),
     appView: document.getElementById('app-view'),
-
-    setupSheetLink: document.getElementById('setup-sheet-link'),
-    copyScriptBtn: document.getElementById('copy-script-btn'),
-    setupForm: document.getElementById('setup-form'),
-    apiUrlInput: document.getElementById('api-url-input'),
 
     familyPills: document.getElementById('family-pills'),
     authStepEmail: document.getElementById('auth-step-email'),
@@ -72,7 +66,6 @@
     otpBoxes: Array.from(document.querySelectorAll('.otp-box')),
     verifyOtpBtn: document.getElementById('verify-otp-btn'),
     resendOtpBtn: document.getElementById('resend-otp-btn'),
-    openSetupFromAuth: document.getElementById('open-setup-from-auth'),
 
     spreadsheetTitle: document.getElementById('spreadsheet-title'),
     syncStatus: document.getElementById('sync-status'),
@@ -145,18 +138,12 @@
   /* ==================== INIT ==================== */
   async function init() {
     resolveApiUrl();
-    el.setupSheetLink.href = CONFIG.SPREADSHEET_URL || '#';
     renderFamilyPills();
     bindEvents();
     applyModeUI();
     applyViewModeUI();
 
-    if (!state.apiUrl) {
-      showView('setup');
-      return;
-    }
-
-    if (state.token) {
+    if (state.token && state.apiUrl) {
       showView('app');
       updateUserBadge();
       const loaded = await loadInventory();
@@ -208,7 +195,6 @@
   }
 
   function showView(view) {
-    el.setupView.classList.toggle('hidden', view !== 'setup');
     el.authView.classList.toggle('hidden', view !== 'auth');
     el.appView.classList.toggle('hidden', view !== 'app');
   }
@@ -1447,35 +1433,6 @@
 
   /* ==================== EVENTS ==================== */
   function bindEvents() {
-    el.setupForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const url = el.apiUrlInput.value.trim();
-      if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/i.test(url)) {
-        toast('Please enter a valid Google Apps Script Web App URL ending in /exec', 'error');
-        return;
-      }
-      state.apiUrl = url;
-      localStorage.setItem(STORAGE_KEYS.API_URL, url);
-      toast('Endpoint saved! You can now sign in with Email OTP.', 'success');
-      showView('auth');
-    });
-
-    el.copyScriptBtn.addEventListener('click', async () => {
-      try {
-        const res = await fetch('apps-script/Code.gs');
-        const code = await res.text();
-        await navigator.clipboard.writeText(code);
-        toast('Code.gs copied to clipboard!', 'success');
-      } catch (e) {
-        toast('Click "View Code.gs" to copy manually.', 'error');
-      }
-    });
-
-    el.openSetupFromAuth.addEventListener('click', () => {
-      el.apiUrlInput.value = state.apiUrl || '';
-      showView('setup');
-    });
-
     // Auth
     el.emailForm.addEventListener('submit', (e) => {
       e.preventDefault();

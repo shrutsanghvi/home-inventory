@@ -16,58 +16,6 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <!-- ==================== SETUP VIEW ==================== -->
-  <main id="setup-view" class="auth-shell hidden">
-    <section class="card auth-card setup-card">
-      <div class="brand-header">
-        <div class="brand-icon" aria-hidden="true">🏠</div>
-        <div>
-          <h1>Connect Home Storage</h1>
-          <p class="muted">One-time 60-second Google Apps Script setup</p>
-        </div>
-      </div>
-
-      <ol class="setup-steps">
-        <li>
-          Open your
-          <a id="setup-sheet-link" href="#" target="_blank" rel="noopener">Google Sheet</a>
-          &rarr; <strong>Extensions &rarr; Apps Script</strong>.
-        </li>
-        <li>
-          Replace the editor code with our backend script:
-          <div class="inline-actions">
-            <button id="copy-script-btn" class="btn btn-secondary btn-sm" type="button">
-              Copy Code.gs
-            </button>
-            <a href="apps-script/Code.gs" target="_blank" class="btn btn-ghost btn-sm">
-              View Code.gs
-            </a>
-          </div>
-        </li>
-        <li>
-          Click <strong>Deploy &rarr; New deployment &rarr; Web app</strong>, set
-          <em>Execute as: Me (snssanghvi@gmail.com)</em> and <em>Who has access: Anyone</em>, then authorize Gmail &amp; Sheets.
-        </li>
-        <li>Paste the Web App URL (ending in <code>/exec</code>) below:</li>
-      </ol>
-
-      <form id="setup-form" class="stack-sm">
-        <label class="field-label" for="api-url-input">Apps Script Web App URL</label>
-        <input
-          id="api-url-input"
-          class="input"
-          type="url"
-          placeholder="https://script.google.com/macros/s/.../exec"
-          required
-        />
-        <button class="btn btn-primary" type="submit">Save &amp; Continue</button>
-      </form>
-      <p class="hint">
-        Tip: Commit this URL in <code>config.js</code> or share the link with <code>?api=YOUR_URL</code> so all family members get instant access.
-      </p>
-    </section>
-  </main>
-
   <!-- ==================== AUTH VIEW (Email OTP) ==================== -->
   <main id="auth-view" class="auth-shell hidden">
     <section class="card auth-card">
@@ -126,12 +74,6 @@
             </button>
           </div>
         </form>
-      </div>
-
-      <div class="auth-footer">
-        <button id="open-setup-from-auth" class="link-btn muted-link" type="button">
-          Configure API Endpoint
-        </button>
       </div>
     </section>
   </main>
