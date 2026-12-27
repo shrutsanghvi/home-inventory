@@ -1336,6 +1336,25 @@ a:hover {
   align-items: center;
 }
 
+.photo-upload-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.photo-upload-row .input {
+  flex: 1;
+}
+
+.photo-preview-mini {
+  width: 100%;
+  max-height: 140px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  margin-top: 4px;
+}
+
 .col-num {
   font-size: 0.78rem;
   font-weight: 600;

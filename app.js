@@ -7,7 +7,7 @@
     TOKEN: 'home_inventory_token',
     USER: 'home_inventory_user',
     VIEW_MODE: 'home_inventory_view_mode',
-    STORAGE_MODE: 'home_inventory_storage_mode',
+    STORAGE_MODE: 'home_inventory_storage_mode_v2',
     LIKED_CONTAINERS: 'home_inventory_liked_containers'
   };
 
@@ -78,8 +78,8 @@
     records: [],
     locationPhotos: {}, // { "Cabinet K2": drivePhotoObj }
     activeTab: '__ALL__',
-    storageMode: localStorage.getItem(STORAGE_KEYS.STORAGE_MODE) || 'containers',
-    drilldown: null, // { type: 'container' | 'location', key: string }
+    storageMode: localStorage.getItem(STORAGE_KEYS.STORAGE_MODE) || 'locations',
+    drilldown: null, // { type: 'container' | 'location', key: string, parentLocation?: string }
     searchQuery: '',
     likedOnly: false,
     likedContainers: new Set(safeJsonParse(localStorage.getItem(STORAGE_KEYS.LIKED_CONTAINERS)) || []),
@@ -486,12 +486,14 @@
 
     sheets.forEach((sheet) => {
       let headerRowIdx = -1;
+      let headerRowNumber = 1;
       let rawHeaders = sheet.headers || [];
       let rawRows = sheet.rows || [];
 
       if (isGenericHeaderRow(rawHeaders)) {
         headerRowIdx = rawRows.findIndex((r) => looksLikeHeaderRow(r.values));
         if (headerRowIdx >= 0) {
+          headerRowNumber = rawRows[headerRowIdx].rowNumber || headerRowIdx + 2;
           rawHeaders = rawRows[headerRowIdx].values.slice();
           rawRows = rawRows.slice(headerRowIdx + 1);
         }
@@ -510,6 +512,8 @@
         : rawHeaders.map((_, i) => i);
 
       sheet._colMap = colMap; // maps UI column idx -> 0-based Google Sheet column index
+      sheet._headerRowNumber = headerRowNumber;
+      sheet._startCol = (colMap[0] || 0) + 1;
       sheet._rawColCount = rawHeaders.length;
       sheet.headers = colMap.map((cIdx, i) => {
         const t = String(rawHeaders[cIdx] || '').trim();
@@ -606,6 +610,33 @@
     return [text];
   }
 
+  function parsePrimaryLocation(rawLoc, fallback) {
+    const clean = String(rawLoc || '').trim();
+    if (!clean) return { primary: fallback || 'General Storage', nestedNote: '' };
+    // e.g. "Inside Bag B-05 (Cabinet K1)" -> primary: "Cabinet K1", nestedNote: "Inside Bag B-05"
+    const nestedMatch = clean.match(/^(Inside\s+Bag\s+[^()]+)\s*\(([^)]+)\)$/i);
+    if (nestedMatch) {
+      return {
+        primary: nestedMatch[2].trim(),
+        nestedNote: nestedMatch[1].trim()
+      };
+    }
+    return { primary: clean, nestedNote: '' };
+  }
+
+  function getNextBagId() {
+    let maxNum = 0;
+    state.records.forEach((r) => {
+      const m = String(r.bagId || r.container || '').match(/\bB-(\d+)\b/i);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (n > maxNum) maxNum = n;
+      }
+    });
+    const next = maxNum + 1;
+    return 'B-' + (next < 10 ? '0' + next : String(next));
+  }
+
   function buildNormalizedRecords(inventory) {
     preprocessSheets(inventory);
     const records = [];
@@ -633,7 +664,6 @@
         const photos = findAllDriveLinks(row);
         const drivePhoto = photos[0] || null;
 
-        // Build clean container label: e.g. "B-01" or "B-01 — Black Kamiliant..."
         let shortName = rawItem || rawDesc || '';
         if (shortName.includes('—')) {
           shortName = shortName.split('—')[0].trim();
@@ -645,7 +675,10 @@
             ? rawBagId + ' · ' + shortName
             : rawBagId || rawContainer || sheet.name;
 
-        const locationName = rawLocation || sheet.name;
+        const locParsed = parsePrimaryLocation(rawLocation, sheet.name);
+        const locationName = locParsed.primary;
+        const nestedIn = locParsed.nestedNote;
+
         const title =
           rawBagId && shortName
             ? rawBagId + ' · ' + shortName
@@ -665,6 +698,8 @@
           ' ' +
           locationName +
           ' ' +
+          nestedIn +
+          ' ' +
           rawContents +
           ' ' +
           descriptionText +
@@ -682,6 +717,8 @@
           title: title,
           container: containerName,
           location: locationName,
+          rawLocation: rawLocation || locationName,
+          nestedIn: nestedIn,
           contents: rawContents,
           description: descriptionText,
           category: rawCategory,
@@ -939,11 +976,11 @@
       el.drilldownBar.classList.add('hidden');
     }
 
-    const showItemList = state.storageMode === 'items' || isDrilldown;
+    const showItemList = state.storageMode === 'items' || (isDrilldown && state.drilldown.type === 'container');
     el.filtersBar.classList.toggle('hidden', !showItemList);
 
     el.statsStrip.innerHTML =
-      '<span>Showing <strong>' + filtered.length + '</strong> entr' + (filtered.length === 1 ? 'y' : 'ies') + '</span>' +
+      '<span>Showing <strong>' + filtered.length + '</strong> bag(s) / entr' + (filtered.length === 1 ? 'y' : 'ies') + '</span>' +
       (CONFIG.SPREADSHEET_URL
         ? '<a href="' + escapeAttr(CONFIG.SPREADSHEET_URL) + '" target="_blank" rel="noopener">Open Google Sheet ↗</a>'
         : '');
@@ -961,10 +998,13 @@
       return;
     }
 
-    if (!isDrilldown && state.storageMode === 'containers') {
+    // Flow: Locations -> Click a Location -> Shows Bags in that Location -> Click a Bag -> Shows full Bag details!
+    if (isDrilldown && state.drilldown.type === 'location') {
       renderContainersGrid(filtered);
     } else if (!isDrilldown && state.storageMode === 'locations') {
       renderLocationsGrid(filtered);
+    } else if (!isDrilldown && state.storageMode === 'containers') {
+      renderContainersGrid(filtered);
     } else {
       renderItemsView(filtered);
     }
@@ -1021,7 +1061,11 @@
       card.className = 'container-card' + (isLiked ? ' liked' : '');
 
       const openDrilldown = () => {
-        state.drilldown = { type: 'container', key: g.name };
+        const parentLoc =
+          state.drilldown && state.drilldown.type === 'location'
+            ? state.drilldown.key
+            : null;
+        state.drilldown = { type: 'container', key: g.name, parentLocation: parentLoc };
         window.history.replaceState(null, '', '#bag=' + encodeURIComponent(g.name));
         renderWorkspace();
       };
@@ -1075,6 +1119,10 @@
       Array.from(g.locations).slice(0, 2).forEach((loc) => {
         badges.innerHTML += '<span class="badge badge-location">📍 ' + escapeHtml(loc) + '</span>';
       });
+      const nestedRec = g.records.find((r) => r.nestedIn);
+      if (nestedRec) {
+        badges.innerHTML += '<span class="badge badge-status">↳ ' + escapeHtml(nestedRec.nestedIn) + '</span>';
+      }
       Array.from(g.owners).slice(0, 2).forEach((o) => {
         badges.innerHTML += '<span class="badge badge-owner">👤 ' + escapeHtml(o) + '</span>';
       });
@@ -1521,7 +1569,7 @@
     const allLocations = distinctSorted(
       state.records
         .map((r) => r.location)
-        .concat(['Master Bedroom', 'Guest Room', 'Store Room', 'Loft', 'Wardrobe', 'Living Room'])
+        .concat(['Cabinet K1', 'Cabinet K2', 'Cabinet K3', "Dadi's Room (Adjacent Bedroom) — Upper Cabinet"])
     );
 
     el.existingLocationsDl.innerHTML = allLocations
@@ -1740,11 +1788,15 @@
 
     setButtonLoading(el.colsSaveBtn, true, 'Saving...');
     try {
+      const sheets = (state.inventory && state.inventory.sheets) || [];
+      const targetSheet = sheets.find((s) => s.name === sheetName);
       const data = await apiPost({
         action: 'rename_columns',
         token: state.token,
         sheetName: sheetName,
         headers: headers,
+        headerRowNumber: (targetSheet && targetSheet._headerRowNumber) || 1,
+        startCol: (targetSheet && targetSheet._startCol) || 1,
         insertHeaderRow: el.colsInsertRowChk.checked
       });
       if (!data.ok) {
@@ -1838,48 +1890,117 @@
       label.className = 'field-label';
       label.textContent = header;
 
-      const isLongField = idx === schema.description || idx === schema.notes;
+      const isLongField = idx === schema.description || idx === schema.contents || idx === schema.notes;
+      const isPhotoField = COL_MATCHERS.photo.test(header);
       const input = document.createElement(isLongField ? 'textarea' : 'input');
       input.className = isLongField ? 'input textarea' : 'input';
       if (!isLongField) input.type = 'text';
       else input.rows = 3;
       input.name = 'col_' + idx;
-      input.placeholder = 'Enter ' + header;
+      input.placeholder = isPhotoField ? 'Upload a photo or paste Drive link' : 'Enter ' + header;
 
       let value = existingValues ? String(existingValues[idx] || '') : '';
-      if (!existingValues && prefill) {
-        if (idx === schema.container && prefill.container) value = prefill.container;
-        if (idx === schema.location && prefill.location) value = prefill.location;
+      if (!existingValues) {
+        if (idx === schema.bagId && !value) value = getNextBagId();
+        if (prefill) {
+          if (idx === schema.container && prefill.container && idx !== schema.bagId) value = prefill.container;
+          if (idx === schema.location && prefill.location) value = prefill.location;
+        }
+        if (idx === schema.category && !value && /bag/i.test(sheet.name)) {
+          value = 'Travel & Luggage';
+        }
       }
       if (idx === schema.updated && !value) {
         value = new Date().toISOString().slice(0, 10);
       }
       input.value = value;
 
-      if (!isLongField) {
-        let listKey = '';
-        if (idx === schema.container) listKey = 'container';
-        else if (idx === schema.location) listKey = 'location';
-        else if (idx === schema.category) listKey = 'category';
-        else if (idx === schema.owner) listKey = 'owner';
-        else if (idx === schema.status) listKey = 'status';
+      wrap.appendChild(label);
 
-        if (listKey && suggestions[listKey] && suggestions[listKey].length) {
-          const listId = 'dl_' + listKey + '_' + idx;
-          input.setAttribute('list', listId);
-          const dl = document.createElement('datalist');
-          dl.id = listId;
-          suggestions[listKey].forEach((opt) => {
-            const o = document.createElement('option');
-            o.value = opt;
-            dl.appendChild(o);
-          });
-          wrap.appendChild(dl);
+      if (isPhotoField) {
+        const uploadRow = document.createElement('div');
+        uploadRow.className = 'photo-upload-row';
+        uploadRow.appendChild(input);
+
+        const fileInput = document.createElement('input');
+        fileInput.type = 'file';
+        fileInput.accept = 'image/*';
+        fileInput.className = 'hidden';
+
+        const pickBtn = document.createElement('button');
+        pickBtn.type = 'button';
+        pickBtn.className = 'btn btn-secondary btn-sm';
+        pickBtn.textContent = '📷 Photo';
+
+        const previewImg = document.createElement('img');
+        previewImg.className = 'photo-preview-mini hidden';
+        const existingId = extractDriveFileId(value);
+        if (existingId) {
+          previewImg.src = 'https://drive.google.com/thumbnail?id=' + existingId + '&sz=w400';
+          previewImg.classList.remove('hidden');
         }
+
+        pickBtn.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', async () => {
+          const file = fileInput.files && fileInput.files[0];
+          if (!file) return;
+          setButtonLoading(pickBtn, true, 'Uploading...');
+          try {
+            const compressed = await compressImageFile(file, 1200, 0.82);
+            previewImg.src = compressed.dataUrl;
+            previewImg.classList.remove('hidden');
+            const bagIdField = el.modalFields.querySelector('[name="col_' + schema.bagId + '"]');
+            const prefix = bagIdField && bagIdField.value.trim() ? bagIdField.value.trim() + '-' : 'bag-';
+            const res = await apiPost({
+              action: 'upload_photo',
+              token: state.token,
+              base64: compressed.dataUrl,
+              mimeType: 'image/jpeg',
+              fileName: prefix + Date.now() + '.jpg'
+            });
+            if (!res.ok) {
+              toast(res.error || 'Photo upload failed. Make sure Code.gs is updated & Drive permission granted.', 'error');
+              return;
+            }
+            input.value = res.url;
+            toast('Photo uploaded to Google Drive!', 'success');
+          } catch (err) {
+            toast(err.message || 'Could not upload photo.', 'error');
+          } finally {
+            setButtonLoading(pickBtn, false, '📷 Photo');
+            fileInput.value = '';
+          }
+        });
+
+        uploadRow.appendChild(pickBtn);
+        uploadRow.appendChild(fileInput);
+        wrap.appendChild(uploadRow);
+        wrap.appendChild(previewImg);
+      } else {
+        if (!isLongField) {
+          let listKey = '';
+          if (idx === schema.container) listKey = 'container';
+          else if (idx === schema.location) listKey = 'location';
+          else if (idx === schema.category) listKey = 'category';
+          else if (idx === schema.owner) listKey = 'owner';
+          else if (idx === schema.status) listKey = 'status';
+
+          if (listKey && suggestions[listKey] && suggestions[listKey].length) {
+            const listId = 'dl_' + listKey + '_' + idx;
+            input.setAttribute('list', listId);
+            const dl = document.createElement('datalist');
+            dl.id = listId;
+            suggestions[listKey].forEach((opt) => {
+              const o = document.createElement('option');
+              o.value = opt;
+              dl.appendChild(o);
+            });
+            wrap.appendChild(dl);
+          }
+        }
+        wrap.appendChild(input);
       }
 
-      wrap.appendChild(label);
-      wrap.appendChild(input);
       el.modalFields.appendChild(wrap);
     });
   }
@@ -2215,9 +2336,15 @@
 
     // Drilldown actions
     el.drilldownBackBtn.addEventListener('click', () => {
-      state.drilldown = null;
-      if (window.location.hash) {
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      if (state.drilldown && state.drilldown.type === 'container' && state.drilldown.parentLocation) {
+        const parentLoc = state.drilldown.parentLocation;
+        state.drilldown = { type: 'location', key: parentLoc };
+        window.history.replaceState(null, '', '#room=' + encodeURIComponent(parentLoc));
+      } else {
+        state.drilldown = null;
+        if (window.location.hash) {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
       }
       renderWorkspace();
     });
@@ -2382,6 +2509,33 @@
   }
 
   /* ==================== UTILS ==================== */
+  function compressImageFile(file, maxWidth, quality) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read image file.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Invalid image file.'));
+        img.onload = () => {
+          let w = img.width;
+          let h = img.height;
+          if (w > maxWidth) {
+            h = Math.round((h * maxWidth) / w);
+            w = maxWidth;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve({ dataUrl: canvas.toDataURL('image/jpeg', quality || 0.82) });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   function distinctSorted(arr) {
     return Array.from(new Set(arr.map((v) => String(v || '').trim()).filter(Boolean))).sort((a, b) =>
       a.localeCompare(b)

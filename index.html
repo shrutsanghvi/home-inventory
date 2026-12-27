@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261227c" />
+  <link rel="stylesheet" href="styles.css?v=20261227d" />
 </head>
 <body>
   <div class="bg-glow no-print"></div>
@@ -117,11 +117,11 @@
       <!-- Primary Storage Mode Navigation + Search -->
       <section class="workspace-toolbar">
         <div class="mode-nav" role="tablist" aria-label="Storage views">
-          <button id="mode-containers-btn" class="mode-btn active" type="button" data-mode="containers">
-            🧳 Bags &amp; Containers
+          <button id="mode-locations-btn" class="mode-btn active" type="button" data-mode="locations">
+            📍 Locations
           </button>
-          <button id="mode-locations-btn" class="mode-btn" type="button" data-mode="locations">
-            📍 Rooms &amp; Locations
+          <button id="mode-containers-btn" class="mode-btn" type="button" data-mode="containers">
+            🧳 All Bags
           </button>
           <button id="mode-items-btn" class="mode-btn" type="button" data-mode="items">
             📦 All Items
@@ -218,21 +218,21 @@
 
     <!-- Mobile Bottom Navigation Bar -->
     <nav class="mobile-bottom-nav" aria-label="Mobile navigation">
-      <button type="button" class="mob-nav-btn active" data-mob-mode="containers">
+      <button type="button" class="mob-nav-btn active" data-mob-mode="locations">
+        <span class="mob-nav-icon">📍</span>
+        <span>Locations</span>
+      </button>
+      <button type="button" class="mob-nav-btn" data-mob-mode="containers">
         <span class="mob-nav-icon">🧳</span>
         <span>Bags</span>
       </button>
-      <button type="button" class="mob-nav-btn" data-mob-mode="locations">
-        <span class="mob-nav-icon">📍</span>
-        <span>Rooms</span>
-      </button>
       <button type="button" class="mob-nav-btn" data-mob-mode="items">
         <span class="mob-nav-icon">📦</span>
-        <span>Items</span>
+        <span>All</span>
       </button>
       <button type="button" class="mob-nav-btn" id="mob-add-btn">
         <span class="mob-nav-icon">＋</span>
-        <span>Add</span>
+        <span>Add Bag</span>
       </button>
     </nav>
   </div>
@@ -427,7 +427,7 @@
     </div>
   </div>
 
-  <script src="config.js?v=20261227c"></script>
-  <script src="app.js?v=20261227c"></script>
+  <script src="config.js?v=20261227d"></script>
+  <script src="app.js?v=20261227d"></script>
 </body>
 </html>

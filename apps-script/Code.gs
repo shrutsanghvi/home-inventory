@@ -71,6 +71,8 @@ function doPost(e) {
         return jsonResponse(handleRenameColumns(body));
       case 'batch_update_cells':
         return jsonResponse(handleBatchUpdateCells(body));
+      case 'upload_photo':
+        return jsonResponse(handleUploadPhoto(body));
       default:
         return jsonResponse({ ok: false, error: 'Unknown action: ' + action });
     }
@@ -531,15 +533,57 @@ function handleRenameColumns(body) {
   });
 
   // If sheet had no header row yet or row 1 is data, user can pass insertHeaderRow: true
+  const targetRow = Number(body.headerRowNumber) >= 1 ? Number(body.headerRowNumber) : 1;
+  const startCol = Number(body.startCol) >= 1 ? Number(body.startCol) : 1;
+
   if (body.insertHeaderRow) {
-    sheet.insertRowBefore(1);
+    sheet.insertRowBefore(targetRow);
   }
 
-  sheet.getRange(1, 1, 1, cleanHeaders.length).setValues([cleanHeaders]);
-  sheet.getRange(1, 1, 1, cleanHeaders.length).setFontWeight('bold');
-  sheet.setFrozenRows(1);
+  sheet.getRange(targetRow, startCol, 1, cleanHeaders.length).setValues([cleanHeaders]);
+  sheet.getRange(targetRow, startCol, 1, cleanHeaders.length).setFontWeight('bold');
+  if (targetRow === 1) {
+    sheet.setFrozenRows(1);
+  }
 
   return { ok: true, headers: cleanHeaders };
+}
+
+function handleUploadPhoto(body) {
+  const session = validateSession(body.token);
+  if (!session) {
+    return { ok: false, authError: true, error: 'Session expired. Please sign in again.' };
+  }
+
+  const base64Data = String(body.base64 || '').replace(/^data:[^;]+;base64,/, '');
+  const mimeType = String(body.mimeType || 'image/jpeg');
+  const fileName = String(body.fileName || ('bag-photo-' + Date.now() + '.jpg')).replace(/[^a-zA-Z0-9._-]/g, '_');
+
+  if (!base64Data) {
+    return { ok: false, error: 'No image data provided.' };
+  }
+
+  const folderName = 'Home Storage Photos';
+  const folders = DriveApp.getFoldersByName(folderName);
+  const folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(folderName);
+
+  const bytes = Utilities.base64Decode(base64Data);
+  const blob = Utilities.newBlob(bytes, mimeType, fileName);
+  const file = folder.createFile(blob);
+
+  try {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (e) {
+    // Fallback if domain restricts public link sharing
+  }
+
+  const fileId = file.getId();
+  return {
+    ok: true,
+    fileId: fileId,
+    url: 'https://drive.google.com/file/d/' + fileId + '/view?usp=drivesdk',
+    thumbUrl: 'https://drive.google.com/thumbnail?id=' + fileId + '&sz=w600'
+  };
 }
 
 function handleBatchUpdateCells(body) {
