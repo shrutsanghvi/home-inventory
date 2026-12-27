@@ -8,50 +8,63 @@
     USER: 'home_inventory_user',
     VIEW_MODE: 'home_inventory_view_mode',
     STORAGE_MODE: 'home_inventory_storage_mode_v2',
-    LIKED_CONTAINERS: 'home_inventory_liked_containers'
+    LIKED_CONTAINERS: 'home_inventory_liked_containers',
+    CUSTOM_LOCATIONS: 'home_inventory_custom_locations'
   };
 
   const COLUMN_TEMPLATES = {
     bags: [
-      'Bag / Container',
-      'Room / Location',
-      'Description / Contents',
+      'Bag ID',
+      'Bag Name / Description',
+      'Location',
       'Category',
-      'Qty',
-      'Owner',
-      'Status',
-      'Photo / Drive Link',
+      'Items Inside',
+      'Photo / Visual Notes',
+      'Last Updated',
       'Notes',
-      'Last Updated'
+      'Open / Extra Photo'
     ],
     clothes: [
-      'Item / Outfit',
-      'Bag / Wardrobe',
-      'Room / Location',
+      'Item ID',
+      'Clothing / Outfit',
+      'Location',
+      'Wardrobe / Bag',
       'Season / Category',
-      'Size / Qty',
       'Owner',
       'Status',
-      'Photo / Drive Link',
+      'Photo',
       'Notes',
       'Last Updated'
     ],
     documents: [
+      'Doc ID',
       'Document Name',
+      'Location',
       'Folder / Box',
-      'Room / Safe',
       'Category',
       'Owner',
       'Expiry / Date',
-      'Status',
       'Scan / Drive Link',
+      'Notes',
+      'Last Updated'
+    ],
+    general: [
+      'Item ID',
+      'Item Name',
+      'Location',
+      'Container / Box',
+      'Category',
+      'Qty',
+      'Owner',
+      'Status',
+      'Photo',
       'Notes',
       'Last Updated'
     ]
   };
 
   const COL_MATCHERS = {
-    bagId: /^(bag\s*id|container\s*id|box\s*id|id|code|tag|ref)$/i,
+    bagId: /^(bag\s*id|item\s*id|doc\s*id|container\s*id|box\s*id|id|code|tag|ref)$/i,
     container: /^(bag\s*id|bag|bag\s*name(\s*\/?\s*description)?|bag\s*\/?\s*(container|wardrobe)|container|box|suitcase|luggage|pouch|tote|bin|crate|trunk|pack|folder|folder\s*\/?\s*box|storage\s*unit)/i,
     item: /^(bag\s*name(\s*\/?\s*description)?|item|item\s*name|item\s*\/?\s*outfit|document\s*name|name|title|product)/i,
     contents: /^(items\s*inside|contents|what'?s\s*inside|inside|stuff|things)/i,
@@ -76,7 +89,8 @@
     resendSeconds: 0,
     inventory: null,
     records: [],
-    locationPhotos: {}, // { "Cabinet K2": drivePhotoObj }
+    locationPhotos: {}, // { "cabinet k2": drivePhotoObj }
+    savedLocations: [], // [{ name, photo, notes }] from Locations tab + localStorage
     activeTab: '__ALL__',
     storageMode: localStorage.getItem(STORAGE_KEYS.STORAGE_MODE) || 'locations',
     drilldown: null, // { type: 'container' | 'location', key: string, parentLocation?: string }
@@ -114,6 +128,7 @@
     userBadge: document.getElementById('user-badge'),
     printBtn: document.getElementById('print-btn'),
     refreshBtn: document.getElementById('refresh-btn'),
+    newLocationBtn: document.getElementById('new-location-btn'),
     newContainerBtn: document.getElementById('new-container-btn'),
     logoutBtn: document.getElementById('logout-btn'),
 
@@ -127,6 +142,9 @@
     tabsBar: document.getElementById('tabs-bar'),
     renameColsBtn: document.getElementById('rename-cols-btn'),
     newAreaBtn: document.getElementById('new-area-btn'),
+    locationListBar: document.getElementById('location-list-bar'),
+    locationListPills: document.getElementById('location-list-pills'),
+    addLocationInlineBtn: document.getElementById('add-location-inline-btn'),
 
     drilldownBar: document.getElementById('drilldown-bar'),
     drilldownBackBtn: document.getElementById('drilldown-back-btn'),
@@ -197,6 +215,19 @@
     colsCancelBtn: document.getElementById('cols-cancel-btn'),
     colsSaveBtn: document.getElementById('cols-save-btn'),
     colPresetBtns: Array.from(document.querySelectorAll('[data-col-preset]')),
+
+    newLocModal: document.getElementById('new-location-modal'),
+    newLocForm: document.getElementById('new-loc-form'),
+    newLocNameInput: document.getElementById('new-loc-name-input'),
+    newLocPhotoInput: document.getElementById('new-loc-photo-input'),
+    newLocPhotoBtn: document.getElementById('new-loc-photo-btn'),
+    newLocPhotoFile: document.getElementById('new-loc-photo-file'),
+    newLocPhotoPreview: document.getElementById('new-loc-photo-preview'),
+    newLocNotesInput: document.getElementById('new-loc-notes-input'),
+    newLocCloseBtn: document.getElementById('new-loc-close-btn'),
+    newLocCancelBtn: document.getElementById('new-loc-cancel-btn'),
+    newLocSaveBtn: document.getElementById('new-loc-save-btn'),
+    locPresetChips: Array.from(document.querySelectorAll('[data-loc-preset]')),
 
     areaModal: document.getElementById('area-modal'),
     areaForm: document.getElementById('area-form'),
@@ -482,9 +513,32 @@
 
   function preprocessSheets(inventory) {
     state.locationPhotos = {};
-    const sheets = (inventory && inventory.sheets) || [];
+    const savedLocMap = new Map();
+    const localCustomLocs = safeJsonParse(localStorage.getItem(STORAGE_KEYS.CUSTOM_LOCATIONS)) || [];
+    localCustomLocs.forEach((l) => {
+      if (l && l.name) {
+        savedLocMap.set(l.name.toLowerCase(), l);
+        if (l.photo) state.locationPhotos[l.name.toLowerCase()] = l.photo;
+      }
+    });
 
-    sheets.forEach((sheet) => {
+    const allSheets = (inventory && inventory.sheets) || [];
+    const inventorySheets = [];
+
+    allSheets.forEach((sheet) => {
+      // Dedicated "Locations" directory tab (shared across all family members)
+      if (/^locations$/i.test(String(sheet.name || '').trim())) {
+        (sheet.rows || []).forEach((r) => {
+          const name = String((r.values && r.values[0]) || '').trim();
+          if (!name) return;
+          const notes = String((r.values && r.values[2]) || '').trim();
+          const photo = findFirstDriveLink(r);
+          if (photo) state.locationPhotos[name.toLowerCase()] = photo;
+          savedLocMap.set(name.toLowerCase(), { name: name, photo: photo, notes: notes });
+        });
+        return;
+      }
+
       let headerRowIdx = -1;
       let headerRowNumber = 1;
       let rawHeaders = sheet.headers || [];
@@ -499,7 +553,6 @@
         }
       }
 
-      // Detect active (non-blank) column indices so leading blank Col A is skipped cleanly
       const activeColIndices = [];
       rawHeaders.forEach((h, idx) => {
         if (String(h || '').trim() !== '') {
@@ -511,7 +564,7 @@
         ? activeColIndices
         : rawHeaders.map((_, i) => i);
 
-      sheet._colMap = colMap; // maps UI column idx -> 0-based Google Sheet column index
+      sheet._colMap = colMap;
       sheet._headerRowNumber = headerRowNumber;
       sheet._startCol = (colMap[0] || 0) + 1;
       sheet._rawColCount = rawHeaders.length;
@@ -520,7 +573,6 @@
         return t || 'Column ' + (i + 1);
       });
 
-      // Split out any footer reference table (e.g. "Cabinet Photos")
       const cleanRows = [];
       let inPhotoFooter = false;
 
@@ -555,7 +607,13 @@
       });
 
       sheet.rows = cleanRows;
+      inventorySheets.push(sheet);
     });
+
+    if (inventory) {
+      inventory.sheets = inventorySheets;
+    }
+    state.savedLocations = Array.from(savedLocMap.values());
   }
 
   function analyzeSheetSchema(headers) {
@@ -835,29 +893,31 @@
   function renderKpis() {
     const recs = getTabScopedRecords();
     const containers = new Set(recs.map((r) => r.container).filter(Boolean));
-    const locations = new Set(recs.map((r) => r.location).filter(Boolean));
+    const locations = new Set(
+      recs.map((r) => r.location).concat(state.savedLocations.map((l) => l.name)).filter(Boolean)
+    );
     const likedCount = Array.from(containers).filter((c) => state.likedContainers.has(c)).length;
 
     el.kpiStrip.innerHTML = '';
 
     const kpis = [
       {
-        label: 'Bags & Containers',
-        value: containers.size,
-        sub: 'Tap to browse bags',
-        onClick: () => setStorageMode('containers')
-      },
-      {
-        label: 'Rooms & Locations',
+        label: 'Locations',
         value: locations.size,
-        sub: 'Where things live',
+        sub: 'Rooms & cabinets',
         onClick: () => setStorageMode('locations')
       },
       {
-        label: 'Stored Entries',
-        value: recs.length,
-        sub: ((state.inventory && state.inventory.sheets.length) || 0) + ' storage area(s)',
-        onClick: () => setStorageMode('items')
+        label: 'Bags & Containers',
+        value: containers.size,
+        sub: 'Tap to browse all',
+        onClick: () => setStorageMode('containers')
+      },
+      {
+        label: 'Inventories',
+        value: (state.inventory && state.inventory.sheets.length) || 0,
+        sub: recs.length + ' total entries',
+        onClick: () => openAreaModal()
       },
       {
         label: 'Liked Containers',
@@ -888,7 +948,7 @@
     const sheets = (state.inventory && state.inventory.sheets) || [];
     el.tabsBar.innerHTML = '';
 
-    el.tabsBar.appendChild(createTabButton('__ALL__', 'All Areas', state.records.length));
+    el.tabsBar.appendChild(createTabButton('__ALL__', 'All Inventories', state.records.length));
     sheets.forEach((sheet) => {
       el.tabsBar.appendChild(createTabButton(sheet.name, sheet.name, sheet.rows.length));
     });
@@ -976,6 +1036,9 @@
       el.drilldownBar.classList.add('hidden');
     }
 
+    const isLocationsTop = !isDrilldown && state.storageMode === 'locations';
+    el.locationListBar.classList.toggle('hidden', !isLocationsTop);
+
     const showItemList = state.storageMode === 'items' || (isDrilldown && state.drilldown.type === 'container');
     el.filtersBar.classList.toggle('hidden', !showItemList);
 
@@ -985,7 +1048,7 @@
         ? '<a href="' + escapeAttr(CONFIG.SPREADSHEET_URL) + '" target="_blank" rel="noopener">Open Google Sheet ↗</a>'
         : '');
 
-    if (!filtered.length) {
+    if (!filtered.length && !isLocationsTop) {
       el.emptyState.classList.remove('hidden');
       el.emptyTitle.textContent = state.likedOnly
         ? 'No liked containers yet'
@@ -1001,7 +1064,7 @@
     // Flow: Locations -> Click a Location -> Shows Bags in that Location -> Click a Bag -> Shows full Bag details!
     if (isDrilldown && state.drilldown.type === 'location') {
       renderContainersGrid(filtered);
-    } else if (!isDrilldown && state.storageMode === 'locations') {
+    } else if (isLocationsTop) {
       renderLocationsGrid(filtered);
     } else if (!isDrilldown && state.storageMode === 'containers') {
       renderContainersGrid(filtered);
@@ -1215,59 +1278,103 @@
   /* ==================== VIEW 2: ROOMS & LOCATIONS ==================== */
   function renderLocationsGrid(records) {
     const groups = new Map();
+
+    // Seed all saved/custom locations first so newly added (empty) locations show up immediately
+    const q = state.searchQuery.trim().toLowerCase();
+    state.savedLocations.forEach((loc) => {
+      if (q && !loc.name.toLowerCase().includes(q)) return;
+      groups.set(loc.name, {
+        name: loc.name,
+        records: [],
+        containers: new Set(),
+        notes: loc.notes || ''
+      });
+    });
+
     records.forEach((rec) => {
       const key = rec.location || 'General Storage';
       if (!groups.has(key)) {
-        groups.set(key, { name: key, records: [], containers: new Set() });
+        groups.set(key, { name: key, records: [], containers: new Set(), notes: '' });
       }
       const g = groups.get(key);
       g.records.push(rec);
       if (rec.container) g.containers.add(rec.container);
     });
 
-    const frag = document.createDocumentFragment();
-    Array.from(groups.values())
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .forEach((g) => {
-        const card = document.createElement('article');
-        card.className = 'location-card';
-        const locPhoto = state.locationPhotos[g.name.toLowerCase()] || null;
-        const containerList = Array.from(g.containers).slice(0, 5);
-        card.innerHTML =
-          (locPhoto
-            ? '<div class="item-photo-wrap" style="margin:-18px -18px 8px;height:145px;border-radius:14px 14px 0 0;">' +
-              '<img loading="lazy" src="' + escapeAttr(locPhoto.thumbUrl) + '" alt="' + escapeAttr(g.name) + '" />' +
-              '<span class="item-photo-badge">Cabinet Photo</span></div>'
-            : '') +
-          '<div class="location-head">' +
-          '<h3 class="location-name">📍 ' + escapeHtml(g.name) + '</h3>' +
-          '<span class="badge badge-tab">' + g.records.length + ' bag(s)</span>' +
-          '</div>' +
-          '<div class="location-meta">' +
-          '<span>🧳 ' + g.containers.size + ' bag(s) / container(s)</span>' +
-          '</div>' +
-          '<div class="preview-chips">' +
-          containerList.map((c) => '<span class="preview-chip">' + escapeHtml(c) + '</span>').join('') +
-          (g.containers.size > 5
-            ? '<span class="preview-chip more">+' + (g.containers.size - 5) + ' more</span>'
-            : '') +
-          '</div>';
+    const sortedGroups = Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name));
 
-        const imgWrap = card.querySelector('.item-photo-wrap');
-        if (imgWrap && locPhoto) {
-          imgWrap.addEventListener('click', (e) => {
-            e.stopPropagation();
-            openLightbox(locPhoto.largeUrl, locPhoto.viewUrl, g.name);
-          });
-        }
-
-        card.addEventListener('click', () => {
-          state.drilldown = { type: 'location', key: g.name };
-          window.history.replaceState(null, '', '#room=' + encodeURIComponent(g.name));
-          renderWorkspace();
-        });
-        frag.appendChild(card);
+    // Render quick-jump Location List pills
+    el.locationListPills.innerHTML = '';
+    sortedGroups.forEach((g) => {
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = 'loc-pill-btn';
+      pill.innerHTML =
+        '<span>📍 ' + escapeHtml(g.name) + '</span>' +
+        '<span class="tab-count">' + g.records.length + '</span>';
+      pill.addEventListener('click', () => {
+        state.drilldown = { type: 'location', key: g.name };
+        window.history.replaceState(null, '', '#room=' + encodeURIComponent(g.name));
+        renderWorkspace();
       });
+      el.locationListPills.appendChild(pill);
+    });
+
+    const frag = document.createDocumentFragment();
+    sortedGroups.forEach((g) => {
+      const card = document.createElement('article');
+      card.className = 'location-card';
+      const locPhoto = state.locationPhotos[g.name.toLowerCase()] || null;
+      const containerList = Array.from(g.containers).slice(0, 5);
+      card.innerHTML =
+        (locPhoto
+          ? '<div class="item-photo-wrap" style="margin:-18px -18px 8px;height:145px;border-radius:14px 14px 0 0;">' +
+            '<img loading="lazy" src="' + escapeAttr(locPhoto.thumbUrl) + '" alt="' + escapeAttr(g.name) + '" />' +
+            '<span class="item-photo-badge">Cabinet Photo</span></div>'
+          : '') +
+        '<div class="location-head">' +
+        '<h3 class="location-name">📍 ' + escapeHtml(g.name) + '</h3>' +
+        '<span class="badge badge-tab">' + g.records.length + ' bag(s)</span>' +
+        '</div>' +
+        (g.notes ? '<p class="muted" style="margin:0;font-size:0.8rem;">' + escapeHtml(g.notes) + '</p>' : '') +
+        '<div class="location-meta">' +
+        '<span>🧳 ' + g.containers.size + ' bag(s) / container(s)</span>' +
+        '</div>' +
+        (containerList.length
+          ? '<div class="preview-chips">' +
+            containerList.map((c) => '<span class="preview-chip">' + escapeHtml(c) + '</span>').join('') +
+            (g.containers.size > 5
+              ? '<span class="preview-chip more">+' + (g.containers.size - 5) + ' more</span>'
+              : '') +
+            '</div>'
+          : '<p class="muted" style="margin:0;font-size:0.8rem;">Empty location — tap to add bags here</p>');
+
+      const imgWrap = card.querySelector('.item-photo-wrap');
+      if (imgWrap && locPhoto) {
+        imgWrap.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openLightbox(locPhoto.largeUrl, locPhoto.viewUrl, g.name);
+        });
+      }
+
+      card.addEventListener('click', () => {
+        state.drilldown = { type: 'location', key: g.name };
+        window.history.replaceState(null, '', '#room=' + encodeURIComponent(g.name));
+        renderWorkspace();
+      });
+      frag.appendChild(card);
+    });
+
+    // Clear "+ Add New Location" card at the end of the grid
+    const addCard = document.createElement('button');
+    addCard.type = 'button';
+    addCard.className = 'add-location-card';
+    addCard.innerHTML =
+      '<span class="add-location-plus">＋</span>' +
+      '<strong>Add New Location</strong>' +
+      '<span style="font-size:0.8rem;">Create a new cabinet, room, or shelf</span>';
+    addCard.addEventListener('click', () => openNewLocationModal());
+    frag.appendChild(addCard);
 
     el.locationsView.innerHTML = '';
     el.locationsView.appendChild(frag);
@@ -1569,6 +1676,7 @@
     const allLocations = distinctSorted(
       state.records
         .map((r) => r.location)
+        .concat(state.savedLocations.map((l) => l.name))
         .concat(['Cabinet K1', 'Cabinet K2', 'Cabinet K3', "Dadi's Room (Adjacent Bedroom) — Upper Cabinet"])
     );
 
@@ -1864,7 +1972,8 @@
       location: distinctSorted(
         state.records
           .map((r) => r.location)
-          .concat(['Master Bedroom', 'Guest Room', 'Store Room', 'Loft', 'Wardrobe'])
+          .concat(state.savedLocations.map((l) => l.name))
+          .concat(['Cabinet K1', 'Cabinet K2', 'Cabinet K3', "Dadi's Room (Adjacent Bedroom) — Upper Cabinet"])
       ),
       category: distinctSorted(
         state.records
@@ -2112,7 +2221,78 @@
     }
   }
 
-  /* ==================== NEW STORAGE AREA MODAL ==================== */
+  /* ==================== CREATE NEW LOCATION MODAL ==================== */
+  function openNewLocationModal() {
+    el.newLocNameInput.value = '';
+    el.newLocPhotoInput.value = '';
+    el.newLocNotesInput.value = '';
+    el.newLocPhotoPreview.src = '';
+    el.newLocPhotoPreview.classList.add('hidden');
+    el.newLocModal.classList.remove('hidden');
+    el.newLocNameInput.focus();
+  }
+
+  function closeNewLocationModal() {
+    el.newLocModal.classList.add('hidden');
+  }
+
+  async function handleCreateNewLocation(e) {
+    e.preventDefault();
+    const name = el.newLocNameInput.value.trim();
+    const photoUrl = el.newLocPhotoInput.value.trim();
+    const notes = el.newLocNotesInput.value.trim();
+    if (!name) return;
+
+    setButtonLoading(el.newLocSaveBtn, true, 'Adding...');
+    try {
+      const photoId = extractDriveFileId(photoUrl);
+      const photoObj = photoId
+        ? {
+            id: photoId,
+            thumbUrl: 'https://drive.google.com/thumbnail?id=' + photoId + '&sz=w600',
+            largeUrl: 'https://drive.google.com/thumbnail?id=' + photoId + '&sz=w1400',
+            viewUrl: 'https://drive.google.com/file/d/' + photoId + '/view'
+          }
+        : null;
+
+      // Save to Google Sheet "Locations" tab (shared across all family members)
+      const data = await apiPost({
+        action: 'add_location',
+        token: state.token,
+        name: name,
+        photoUrl: photoUrl,
+        notes: notes
+      });
+
+      if (!data.ok && /unknown action/i.test(String(data.error || ''))) {
+        // Graceful fallback to localStorage if user hasn't redeployed Code.gs yet
+        const list = safeJsonParse(localStorage.getItem(STORAGE_KEYS.CUSTOM_LOCATIONS)) || [];
+        if (!list.some((l) => l.name.toLowerCase() === name.toLowerCase())) {
+          list.push({ name: name, photo: photoObj, notes: notes });
+          localStorage.setItem(STORAGE_KEYS.CUSTOM_LOCATIONS, JSON.stringify(list));
+        }
+        closeNewLocationModal();
+        toast('Location "' + name + '" added!', 'success');
+        await loadInventory();
+        return;
+      }
+
+      if (!data.ok) {
+        toast(data.error || 'Could not add location.', 'error');
+        return;
+      }
+
+      closeNewLocationModal();
+      toast('Location "' + name + '" added to Home Storage!', 'success');
+      await loadInventory();
+    } catch (err) {
+      toast(err.message || 'Failed to add location.', 'error');
+    } finally {
+      setButtonLoading(el.newLocSaveBtn, false, 'Add Location');
+    }
+  }
+
+  /* ==================== NEW INVENTORY MODAL ==================== */
   function openAreaModal() {
     el.areaNameInput.value = '';
     el.areaTemplateSelect.value = 'bags';
@@ -2309,6 +2489,8 @@
     // Topbar
     el.printBtn.addEventListener('click', () => triggerPrettyPrint());
     el.refreshBtn.addEventListener('click', () => loadInventory());
+    el.newLocationBtn.addEventListener('click', () => openNewLocationModal());
+    el.addLocationInlineBtn.addEventListener('click', () => openNewLocationModal());
     el.newContainerBtn.addEventListener('click', () => openItemModal(null, null, null, true));
     el.logoutBtn.addEventListener('click', () => handleLogout());
     el.renameColsBtn.addEventListener('click', () => openColsModal());
@@ -2462,7 +2644,51 @@
       if (e.target === el.colsModal) closeColsModal();
     });
 
-    // Area Modal
+    // New Location Modal
+    el.newLocForm.addEventListener('submit', handleCreateNewLocation);
+    el.newLocCloseBtn.addEventListener('click', closeNewLocationModal);
+    el.newLocCancelBtn.addEventListener('click', closeNewLocationModal);
+    el.newLocModal.addEventListener('click', (e) => {
+      if (e.target === el.newLocModal) closeNewLocationModal();
+    });
+    el.locPresetChips.forEach((chip) => {
+      chip.addEventListener('click', () => {
+        el.newLocNameInput.value = chip.dataset.locPreset;
+        el.newLocNameInput.focus();
+      });
+    });
+    el.newLocPhotoBtn.addEventListener('click', () => el.newLocPhotoFile.click());
+    el.newLocPhotoFile.addEventListener('change', async () => {
+      const file = el.newLocPhotoFile.files && el.newLocPhotoFile.files[0];
+      if (!file) return;
+      setButtonLoading(el.newLocPhotoBtn, true, 'Uploading...');
+      try {
+        const compressed = await compressImageFile(file, 1200, 0.82);
+        el.newLocPhotoPreview.src = compressed.dataUrl;
+        el.newLocPhotoPreview.classList.remove('hidden');
+        const locPrefix = (el.newLocNameInput.value.trim() || 'location').replace(/[^a-zA-Z0-9]+/g, '-');
+        const res = await apiPost({
+          action: 'upload_photo',
+          token: state.token,
+          base64: compressed.dataUrl,
+          mimeType: 'image/jpeg',
+          fileName: locPrefix + '-' + Date.now() + '.jpg'
+        });
+        if (!res.ok) {
+          toast(res.error || 'Photo upload failed.', 'error');
+          return;
+        }
+        el.newLocPhotoInput.value = res.url;
+        toast('Location photo uploaded to Drive!', 'success');
+      } catch (err) {
+        toast(err.message || 'Could not upload photo.', 'error');
+      } finally {
+        setButtonLoading(el.newLocPhotoBtn, false, '📷 Photo');
+        el.newLocPhotoFile.value = '';
+      }
+    });
+
+    // Area / Inventory Modal
     el.areaForm.addEventListener('submit', handleCreateArea);
     el.areaCloseBtn.addEventListener('click', closeAreaModal);
     el.areaCancelBtn.addEventListener('click', closeAreaModal);
@@ -2487,6 +2713,7 @@
       if (e.key === 'Escape') {
         closeItemModal();
         closeLocationModal();
+        closeNewLocationModal();
         closeDescModal();
         closeColsModal();
         closeAreaModal();

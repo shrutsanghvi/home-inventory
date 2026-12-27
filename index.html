@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261227d" />
+  <link rel="stylesheet" href="styles.css?v=20261227e" />
 </head>
 <body>
   <div class="bg-glow no-print"></div>
@@ -101,6 +101,9 @@
         <button id="refresh-btn" class="btn btn-secondary btn-sm" type="button" title="Sync from Google Sheets">
           ↻ <span class="hide-xs">Sync</span>
         </button>
+        <button id="new-location-btn" class="btn btn-secondary btn-sm" type="button" title="Add a new room, cabinet, or storage location">
+          + Location
+        </button>
         <button id="new-container-btn" class="btn btn-primary btn-sm" type="button">
           + Container
         </button>
@@ -145,17 +148,28 @@
         </button>
       </section>
 
-      <!-- Storage Areas (Sheet Tabs) + Area/Column Actions -->
+      <!-- Inventories (Sheet Tabs) + Create New Inventory / Columns -->
       <section class="tabs-row">
-        <nav id="tabs-bar" class="tabs-bar" aria-label="Storage areas"></nav>
+        <nav id="tabs-bar" class="tabs-bar" aria-label="Inventories"></nav>
         <div class="tabs-actions">
           <button id="rename-cols-btn" class="btn btn-ghost btn-sm" type="button" title="Name or edit column headers">
             ⚙️ Columns
           </button>
-          <button id="new-area-btn" class="btn btn-secondary btn-sm" type="button" title="Create a new Room, Clothes, or Documents area">
-            + Area
+          <button id="new-area-btn" class="btn btn-primary btn-sm" type="button" title="Create a new Inventory (e.g. Clothes, Documents, Electronics)">
+            + New Inventory
           </button>
         </div>
+      </section>
+
+      <!-- Location Directory / Quick-Jump List (shown in Locations view) -->
+      <section id="location-list-bar" class="location-list-bar hidden">
+        <div class="location-list-head">
+          <span class="section-label" style="margin:0;">All Locations</span>
+          <button id="add-location-inline-btn" class="btn btn-primary btn-sm" type="button">
+            + Add New Location
+          </button>
+        </div>
+        <div id="location-list-pills" class="location-list-pills"></div>
       </section>
 
       <!-- Drilldown Breadcrumb (when inside a Bag/Container or Location) -->
@@ -367,21 +381,92 @@
     </div>
   </div>
 
-  <!-- ==================== NEW STORAGE AREA MODAL ==================== -->
+  <!-- ==================== CREATE NEW LOCATION MODAL ==================== -->
+  <div id="new-location-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="new-loc-modal-title">
+    <div class="modal card">
+      <div class="modal-header">
+        <h2 id="new-loc-modal-title">Add New Location</h2>
+        <button id="new-loc-close-btn" class="icon-btn" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form id="new-loc-form" class="stack-md">
+        <p class="muted">
+          Add a room, cabinet, cupboard, or shelf. It will appear immediately in your Locations list and Move/Add dropdowns.
+        </p>
+
+        <div class="stack-sm">
+          <label class="field-label" for="new-loc-name-input">Location Name</label>
+          <input
+            id="new-loc-name-input"
+            class="input"
+            type="text"
+            placeholder="e.g., Cabinet K4, Master Wardrobe, Store Room, Safe"
+            required
+          />
+        </div>
+
+        <div class="preset-chips">
+          <button type="button" class="chip-btn" data-loc-preset="Cabinet K4">Cabinet K4</button>
+          <button type="button" class="chip-btn" data-loc-preset="Master Wardrobe">Master Wardrobe</button>
+          <button type="button" class="chip-btn" data-loc-preset="Guest Room">Guest Room</button>
+          <button type="button" class="chip-btn" data-loc-preset="Store Room">Store Room</button>
+          <button type="button" class="chip-btn" data-loc-preset="Loft">Loft</button>
+          <button type="button" class="chip-btn" data-loc-preset="Safe / Locker">Safe / Locker</button>
+        </div>
+
+        <div class="stack-sm">
+          <label class="field-label" for="new-loc-photo-input">Cabinet / Room Photo (Optional)</label>
+          <div class="photo-upload-row">
+            <input
+              id="new-loc-photo-input"
+              class="input"
+              type="text"
+              placeholder="Upload a photo or paste Drive link"
+            />
+            <button id="new-loc-photo-btn" class="btn btn-secondary btn-sm" type="button">📷 Photo</button>
+            <input id="new-loc-photo-file" type="file" accept="image/*" class="hidden" />
+          </div>
+          <img id="new-loc-photo-preview" class="photo-preview-mini hidden" alt="Location preview" />
+        </div>
+
+        <div class="stack-sm">
+          <label class="field-label" for="new-loc-notes-input">Notes (Optional)</label>
+          <input
+            id="new-loc-notes-input"
+            class="input"
+            type="text"
+            placeholder="e.g., Overhead shelf above kitchen door"
+          />
+        </div>
+
+        <div class="modal-footer">
+          <div class="modal-footer-right">
+            <button id="new-loc-cancel-btn" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+            <button id="new-loc-save-btn" class="btn btn-primary btn-sm" type="submit">Add Location</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== NEW INVENTORY MODAL ==================== -->
   <div id="area-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="area-modal-title">
     <div class="modal card">
       <div class="modal-header">
-        <h2 id="area-modal-title">Create Storage Area</h2>
+        <h2 id="area-modal-title">Create New Inventory</h2>
         <button id="area-close-btn" class="icon-btn" type="button" aria-label="Close">&times;</button>
       </div>
       <form id="area-form" class="stack-md">
+        <p class="muted">
+          Creates a new structured inventory tab in your Google Sheet (e.g., Clothes, Documents, Electronics, Kitchen).
+        </p>
+
         <div class="stack-sm">
-          <label class="field-label" for="area-name-input">Area / Room Name</label>
+          <label class="field-label" for="area-name-input">Inventory Name</label>
           <input
             id="area-name-input"
             class="input"
             type="text"
-            placeholder="e.g., Clothes, Documents, Travel Bags, Store Room"
+            placeholder="e.g., Clothes, Documents, Electronics, Kitchen"
             required
           />
         </div>
@@ -389,24 +474,25 @@
         <div class="stack-sm">
           <label class="field-label" for="area-template-select">Column Template</label>
           <select id="area-template-select" class="input">
-            <option value="bags">Bags &amp; General Storage (Container, Location, Description, Category, Qty, Owner, Status, Photo, Notes)</option>
-            <option value="clothes">Clothes &amp; Wardrobe (Item, Bag / Shelf, Room, Season, Size / Qty, Owner, Status, Photo, Notes)</option>
-            <option value="documents">Documents &amp; Files (Document Name, Folder / Box, Room / Safe, Category, Owner, Expiry / Date, Status, Scan Link, Notes)</option>
+            <option value="bags">Bags &amp; Containers (Bag ID, Description, Location, Category, Items Inside, Photo, Notes)</option>
+            <option value="clothes">Clothes &amp; Wardrobe (Item ID, Outfit, Location, Bag / Shelf, Season, Owner, Status, Photo)</option>
+            <option value="documents">Documents &amp; Files (Doc ID, Document Name, Location, Folder / Safe, Category, Owner, Expiry, Scan)</option>
+            <option value="general">General Home Storage (Item ID, Item Name, Location, Container, Category, Qty, Owner, Photo)</option>
           </select>
         </div>
 
         <div class="preset-chips">
-          <button type="button" class="chip-btn" data-preset="Clothes" data-tpl="clothes">Clothes</button>
-          <button type="button" class="chip-btn" data-preset="Documents" data-tpl="documents">Documents</button>
-          <button type="button" class="chip-btn" data-preset="Travel Bags" data-tpl="bags">Travel Bags</button>
-          <button type="button" class="chip-btn" data-preset="Store Room" data-tpl="bags">Store Room</button>
-          <button type="button" class="chip-btn" data-preset="Electronics" data-tpl="bags">Electronics</button>
+          <button type="button" class="chip-btn" data-preset="Clothes" data-tpl="clothes">👕 Clothes</button>
+          <button type="button" class="chip-btn" data-preset="Documents" data-tpl="documents">📄 Documents</button>
+          <button type="button" class="chip-btn" data-preset="Electronics" data-tpl="general">🔌 Electronics</button>
+          <button type="button" class="chip-btn" data-preset="Kitchen Storage" data-tpl="general">🍳 Kitchen</button>
+          <button type="button" class="chip-btn" data-preset="Travel Bags" data-tpl="bags">🧳 Travel Bags</button>
         </div>
 
         <div class="modal-footer">
           <div class="modal-footer-right">
             <button id="area-cancel-btn" class="btn btn-ghost btn-sm" type="button">Cancel</button>
-            <button id="area-create-btn" class="btn btn-primary btn-sm" type="submit">Create Area</button>
+            <button id="area-create-btn" class="btn btn-primary btn-sm" type="submit">Create Inventory</button>
           </div>
         </div>
       </form>
@@ -427,7 +513,7 @@
     </div>
   </div>
 
-  <script src="config.js?v=20261227d"></script>
-  <script src="app.js?v=20261227d"></script>
+  <script src="config.js?v=20261227e"></script>
+  <script src="app.js?v=20261227e"></script>
 </body>
 </html>

@@ -73,6 +73,8 @@ function doPost(e) {
         return jsonResponse(handleBatchUpdateCells(body));
       case 'upload_photo':
         return jsonResponse(handleUploadPhoto(body));
+      case 'add_location':
+        return jsonResponse(handleAddLocation(body));
       default:
         return jsonResponse({ ok: false, error: 'Unknown action: ' + action });
     }
@@ -583,6 +585,48 @@ function handleUploadPhoto(body) {
     fileId: fileId,
     url: 'https://drive.google.com/file/d/' + fileId + '/view?usp=drivesdk',
     thumbUrl: 'https://drive.google.com/thumbnail?id=' + fileId + '&sz=w600'
+  };
+}
+
+function handleAddLocation(body) {
+  const session = validateSession(body.token);
+  if (!session) {
+    return { ok: false, authError: true, error: 'Session expired. Please sign in again.' };
+  }
+
+  const name = String(body.name || '').trim();
+  const photoUrl = String(body.photoUrl || '').trim();
+  const notes = String(body.notes || '').trim();
+  if (!name) {
+    return { ok: false, error: 'Location name is required.' };
+  }
+
+  const ss = getSpreadsheet();
+  let locSheet = ss.getSheetByName('Locations');
+  if (!locSheet) {
+    locSheet = ss.insertSheet('Locations');
+    locSheet.getRange(1, 1, 1, 4).setValues([['Location Name', 'Photo Link', 'Notes', 'Created At']]);
+    locSheet.getRange(1, 1, 1, 4).setFontWeight('bold');
+    locSheet.setFrozenRows(1);
+  }
+
+  // Prevent duplicate location names (case-insensitive)
+  const lastRow = locSheet.getLastRow();
+  if (lastRow >= 2) {
+    const existing = locSheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues();
+    for (let i = 0; i < existing.length; i++) {
+      if (String(existing[i][0] || '').trim().toLowerCase() === name.toLowerCase()) {
+        return { ok: false, error: 'Location "' + name + '" already exists.' };
+      }
+    }
+  }
+
+  const createdAt = new Date().toISOString().slice(0, 10);
+  locSheet.appendRow([name, photoUrl, notes, createdAt]);
+
+  return {
+    ok: true,
+    location: { name: name, photoUrl: photoUrl, notes: notes, createdAt: createdAt }
   };
 }
 
