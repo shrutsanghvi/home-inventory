@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0b1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Home Storage — Sanghvi Family</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -11,42 +13,43 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="bg-glow"></div>
+  <div class="bg-glow no-print"></div>
 
   <!-- Toast Container -->
-  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+  <div id="toast-container" class="toast-container no-print" aria-live="polite"></div>
 
-  <!-- ==================== AUTH VIEW (Email OTP) ==================== -->
-  <main id="auth-view" class="auth-shell hidden">
+  <!-- ==================== AUTH VIEW (Masked Family OTP) ==================== -->
+  <main id="auth-view" class="auth-shell hidden no-print">
     <section class="card auth-card">
       <div class="brand-header">
         <div class="brand-icon" aria-hidden="true">🏠</div>
         <div>
           <h1>Home Storage</h1>
-          <p class="muted">Sanghvi Family &bull; Email OTP Access</p>
+          <p class="muted">Sanghvi Family &bull; Private Access</p>
         </div>
       </div>
 
+      <!-- Step 1: Pick a premade family profile -> reveal masked email -->
       <div id="auth-step-email">
-        <p class="section-label">Select your profile</p>
+        <p class="section-label">Who is signing in?</p>
         <div id="family-pills" class="family-grid"></div>
 
-        <form id="email-form" class="stack-sm">
-          <label class="field-label" for="email-input">Email address</label>
-          <input
-            id="email-input"
-            class="input"
-            type="email"
-            autocomplete="email"
-            placeholder="you@gmail.com"
-            required
-          />
-          <button id="send-otp-btn" class="btn btn-primary" type="submit">
+        <form id="email-form" class="stack-sm hidden">
+          <div class="masked-email-box">
+            <span class="masked-label">OTP will be sent to</span>
+            <strong id="masked-email-preview" class="masked-value"></strong>
+          </div>
+          <button id="send-otp-btn" class="btn btn-primary btn-lg" type="submit">
             Send 6-Digit OTP
           </button>
         </form>
+
+        <p id="select-user-hint" class="hint center-text">
+          Tap your name above to receive a one-time login code.
+        </p>
       </div>
 
+      <!-- Step 2: Enter 6-Digit OTP -->
       <div id="auth-step-otp" class="hidden">
         <div class="otp-banner">
           <span>Code sent to <strong id="otp-email-display"></strong></span>
@@ -55,15 +58,15 @@
 
         <form id="otp-form" class="stack-md">
           <div class="otp-inputs" id="otp-inputs" role="group" aria-label="6-digit verification code">
-            <input type="text" inputmode="numeric" maxlength="1" class="otp-box" autocomplete="one-time-code" aria-label="Digit 1" />
-            <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Digit 2" />
-            <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Digit 3" />
-            <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Digit 4" />
-            <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Digit 5" />
-            <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Digit 6" />
+            <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="otp-box" autocomplete="one-time-code" aria-label="Digit 1" />
+            <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="otp-box" aria-label="Digit 2" />
+            <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="otp-box" aria-label="Digit 3" />
+            <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="otp-box" aria-label="Digit 4" />
+            <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="otp-box" aria-label="Digit 5" />
+            <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="otp-box" aria-label="Digit 6" />
           </div>
 
-          <button id="verify-otp-btn" class="btn btn-primary" type="submit">
+          <button id="verify-otp-btn" class="btn btn-primary btn-lg" type="submit">
             Verify &amp; Sign In
           </button>
 
@@ -79,11 +82,11 @@
   </main>
 
   <!-- ==================== APP VIEW (Home Storage System) ==================== -->
-  <div id="app-view" class="app-shell hidden">
+  <div id="app-view" class="app-shell hidden no-print">
     <header class="topbar">
       <div class="topbar-left">
         <div class="brand-icon sm" aria-hidden="true">🏠</div>
-        <div>
+        <div class="topbar-titles">
           <h1 id="spreadsheet-title" class="topbar-title">Home Storage</h1>
           <p id="sync-status" class="topbar-sub">Synced with Google Sheets</p>
         </div>
@@ -91,13 +94,16 @@
 
       <div class="topbar-right">
         <span id="user-badge" class="user-badge"></span>
-        <button id="refresh-btn" class="btn btn-secondary btn-sm" type="button" title="Refresh from Google Sheet">
-          ↻ Sync
+        <button id="print-btn" class="btn btn-secondary btn-sm" type="button" title="Print formatted inventory">
+          🖨️ <span class="hide-xs">Print</span>
         </button>
-        <button id="add-item-btn" class="btn btn-primary btn-sm" type="button">
-          + Add Item
+        <button id="refresh-btn" class="btn btn-secondary btn-sm" type="button" title="Sync from Google Sheets">
+          ↻ <span class="hide-xs">Sync</span>
         </button>
-        <button id="logout-btn" class="btn btn-ghost btn-sm" type="button">
+        <button id="new-container-btn" class="btn btn-primary btn-sm" type="button">
+          + Container
+        </button>
+        <button id="logout-btn" class="btn btn-ghost btn-sm" type="button" title="Sign out">
           Sign out
         </button>
       </div>
@@ -127,22 +133,31 @@
             id="search-input"
             class="input search-input"
             type="search"
-            placeholder="Where is it? Search any item, bag, room, owner..."
+            placeholder="Where is it? Search items, bags, rooms..."
             autocomplete="off"
           />
           <button id="clear-search-btn" class="clear-btn hidden" type="button" aria-label="Clear search">&times;</button>
         </div>
-      </section>
 
-      <!-- Storage Areas (Sheet Tabs) + Add Area -->
-      <section class="tabs-row">
-        <nav id="tabs-bar" class="tabs-bar" aria-label="Storage areas"></nav>
-        <button id="new-area-btn" class="btn btn-secondary btn-sm" type="button" title="Create a new structured Room or Storage Area tab in Google Sheets">
-          + New Area
+        <button id="liked-filter-btn" class="btn btn-secondary btn-sm liked-toggle-btn" type="button" title="Show liked containers only">
+          ♡ Liked
         </button>
       </section>
 
-      <!-- Drilldown Breadcrumb (shown when inside a Bag or Location) -->
+      <!-- Storage Areas (Sheet Tabs) + Area/Column Actions -->
+      <section class="tabs-row">
+        <nav id="tabs-bar" class="tabs-bar" aria-label="Storage areas"></nav>
+        <div class="tabs-actions">
+          <button id="rename-cols-btn" class="btn btn-ghost btn-sm" type="button" title="Name or edit column headers">
+            ⚙️ Columns
+          </button>
+          <button id="new-area-btn" class="btn btn-secondary btn-sm" type="button" title="Create a new Room, Clothes, or Documents area">
+            + Area
+          </button>
+        </div>
+      </section>
+
+      <!-- Drilldown Breadcrumb (when inside a Bag/Container or Location) -->
       <section id="drilldown-bar" class="drilldown-bar hidden">
         <div class="drilldown-left">
           <button id="drilldown-back-btn" class="btn btn-secondary btn-sm" type="button">&larr; Back</button>
@@ -152,8 +167,11 @@
           </div>
         </div>
         <div class="drilldown-actions">
-          <button id="drilldown-copy-link-btn" class="btn btn-ghost btn-sm" type="button">🔗 Copy Link</button>
-          <button id="drilldown-add-btn" class="btn btn-primary btn-sm" type="button">+ Add Here</button>
+          <button id="drilldown-like-btn" class="btn btn-secondary btn-sm hidden" type="button">♡ Like</button>
+          <button id="drilldown-location-btn" class="btn btn-secondary btn-sm hidden" type="button">📍 Move Location</button>
+          <button id="drilldown-desc-btn" class="btn btn-secondary btn-sm hidden" type="button">✏️ Description</button>
+          <button id="drilldown-print-btn" class="btn btn-ghost btn-sm" type="button">🖨️ Print</button>
+          <button id="drilldown-add-btn" class="btn btn-primary btn-sm" type="button">+ Add Item</button>
         </div>
       </section>
 
@@ -187,19 +205,42 @@
       <div id="empty-state" class="empty-state hidden">
         <div class="empty-icon">📦</div>
         <h3 id="empty-title">No matching items</h3>
-        <p id="empty-sub" class="muted">Try a different search or add a new item.</p>
+        <p id="empty-sub" class="muted">Try a different search or add a new container.</p>
       </div>
 
-      <!-- Main Dynamic Content -->
+      <!-- Main Dynamic Views -->
       <section id="containers-view" class="containers-grid hidden"></section>
       <section id="locations-view" class="locations-grid hidden"></section>
       <section id="cards-container" class="cards-grid hidden"></section>
       <section id="table-container" class="table-wrap hidden"></section>
     </main>
+
+    <!-- Mobile Bottom Navigation Bar -->
+    <nav class="mobile-bottom-nav" aria-label="Mobile navigation">
+      <button type="button" class="mob-nav-btn active" data-mob-mode="containers">
+        <span class="mob-nav-icon">🧳</span>
+        <span>Bags</span>
+      </button>
+      <button type="button" class="mob-nav-btn" data-mob-mode="locations">
+        <span class="mob-nav-icon">📍</span>
+        <span>Rooms</span>
+      </button>
+      <button type="button" class="mob-nav-btn" data-mob-mode="items">
+        <span class="mob-nav-icon">📦</span>
+        <span>Items</span>
+      </button>
+      <button type="button" class="mob-nav-btn" id="mob-add-btn">
+        <span class="mob-nav-icon">＋</span>
+        <span>Add</span>
+      </button>
+    </nav>
   </div>
 
-  <!-- ==================== ADD / EDIT ITEM MODAL ==================== -->
-  <div id="item-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <!-- ==================== PRETTY PRINT VIEW (Print Only) ==================== -->
+  <section id="print-sheet" class="print-only" aria-hidden="true"></section>
+
+  <!-- ==================== ADD / EDIT / MOVE ITEM OR CONTAINER MODAL ==================== -->
+  <div id="item-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <div class="modal card">
       <div class="modal-header">
         <h2 id="modal-title">Add Item</h2>
@@ -224,36 +265,143 @@
     </div>
   </div>
 
+  <!-- ==================== CHANGE CONTAINER LOCATION MODAL ==================== -->
+  <div id="location-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="location-modal-title">
+    <div class="modal card">
+      <div class="modal-header">
+        <h2 id="location-modal-title">Change Bag / Container Location</h2>
+        <button id="location-close-btn" class="icon-btn" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form id="location-form" class="stack-md">
+        <p id="location-modal-desc" class="muted"></p>
+        <div class="stack-sm">
+          <label class="field-label" for="location-new-input">New Room / Location</label>
+          <input
+            id="location-new-input"
+            class="input"
+            type="text"
+            list="existing-locations-dl"
+            placeholder="e.g., Master Bedroom Loft, Store Room, Guest Closet"
+            required
+          />
+          <datalist id="existing-locations-dl"></datalist>
+        </div>
+        <div id="location-quick-chips" class="preset-chips"></div>
+        <div class="modal-footer">
+          <div class="modal-footer-right">
+            <button id="location-cancel-btn" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+            <button id="location-save-btn" class="btn btn-primary btn-sm" type="submit">Update Location</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== UPDATE DESCRIPTION MODAL ==================== -->
+  <div id="desc-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="desc-modal-title">
+    <div class="modal card">
+      <div class="modal-header">
+        <h2 id="desc-modal-title">Update Description</h2>
+        <button id="desc-close-btn" class="icon-btn" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form id="desc-form" class="stack-md">
+        <p id="desc-modal-sub" class="muted"></p>
+        <div class="stack-sm">
+          <label class="field-label" for="desc-textarea">Description / Contents / Notes</label>
+          <textarea
+            id="desc-textarea"
+            class="input textarea"
+            rows="6"
+            placeholder="List what's inside this container or add helpful details..."
+          ></textarea>
+        </div>
+        <div class="modal-footer">
+          <div class="modal-footer-right">
+            <button id="desc-cancel-btn" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+            <button id="desc-save-btn" class="btn btn-primary btn-sm" type="submit">Save Description</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== NAME / EDIT COLUMNS MODAL ==================== -->
+  <div id="cols-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="cols-modal-title">
+    <div class="modal card">
+      <div class="modal-header">
+        <h2 id="cols-modal-title">Name Columns</h2>
+        <button id="cols-close-btn" class="icon-btn" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form id="cols-form" class="stack-md">
+        <div class="stack-sm">
+          <label class="field-label" for="cols-sheet-select">Storage Area Tab</label>
+          <select id="cols-sheet-select" class="input"></select>
+        </div>
+
+        <div class="stack-sm">
+          <span class="field-label">Quick Presets</span>
+          <div class="preset-chips">
+            <button type="button" class="chip-btn" data-col-preset="bags">Bags &amp; Storage</button>
+            <button type="button" class="chip-btn" data-col-preset="clothes">Clothes / Wardrobe</button>
+            <button type="button" class="chip-btn" data-col-preset="documents">Documents</button>
+          </div>
+        </div>
+
+        <div id="cols-inputs-list" class="stack-sm"></div>
+
+        <button id="add-col-input-btn" class="btn btn-secondary btn-sm" type="button">+ Add Column</button>
+
+        <label class="checkbox-row">
+          <input id="cols-insert-row-chk" type="checkbox" />
+          <span>Insert as new Row 1 (use if your current Row 1 is an item, not headers)</span>
+        </label>
+
+        <div class="modal-footer">
+          <div class="modal-footer-right">
+            <button id="cols-cancel-btn" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+            <button id="cols-save-btn" class="btn btn-primary btn-sm" type="submit">Save Column Names</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- ==================== NEW STORAGE AREA MODAL ==================== -->
-  <div id="area-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="area-modal-title">
+  <div id="area-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="area-modal-title">
     <div class="modal card">
       <div class="modal-header">
         <h2 id="area-modal-title">Create Storage Area</h2>
         <button id="area-close-btn" class="icon-btn" type="button" aria-label="Close">&times;</button>
       </div>
       <form id="area-form" class="stack-md">
-        <p class="muted">
-          Creates a new structured tab in your Google Sheet with standard Home Storage columns
-          (Item Name, Bag / Container, Room / Location, Category, Qty, Owner, Status, Photo / Drive Link, Notes, Last Updated).
-        </p>
         <div class="stack-sm">
           <label class="field-label" for="area-name-input">Area / Room Name</label>
           <input
             id="area-name-input"
             class="input"
             type="text"
-            placeholder="e.g., Travel Bags, Master Wardrobe, Store Room, Electronics"
+            placeholder="e.g., Clothes, Documents, Travel Bags, Store Room"
             required
           />
         </div>
-        <div class="preset-chips">
-          <button type="button" class="chip-btn" data-preset="Travel Bags">Travel Bags</button>
-          <button type="button" class="chip-btn" data-preset="Wardrobe">Wardrobe</button>
-          <button type="button" class="chip-btn" data-preset="Store Room">Store Room</button>
-          <button type="button" class="chip-btn" data-preset="Electronics">Electronics</button>
-          <button type="button" class="chip-btn" data-preset="Documents">Documents</button>
-          <button type="button" class="chip-btn" data-preset="Kitchen">Kitchen</button>
+
+        <div class="stack-sm">
+          <label class="field-label" for="area-template-select">Column Template</label>
+          <select id="area-template-select" class="input">
+            <option value="bags">Bags &amp; General Storage (Container, Location, Description, Category, Qty, Owner, Status, Photo, Notes)</option>
+            <option value="clothes">Clothes &amp; Wardrobe (Item, Bag / Shelf, Room, Season, Size / Qty, Owner, Status, Photo, Notes)</option>
+            <option value="documents">Documents &amp; Files (Document Name, Folder / Box, Room / Safe, Category, Owner, Expiry / Date, Status, Scan Link, Notes)</option>
+          </select>
         </div>
+
+        <div class="preset-chips">
+          <button type="button" class="chip-btn" data-preset="Clothes" data-tpl="clothes">Clothes</button>
+          <button type="button" class="chip-btn" data-preset="Documents" data-tpl="documents">Documents</button>
+          <button type="button" class="chip-btn" data-preset="Travel Bags" data-tpl="bags">Travel Bags</button>
+          <button type="button" class="chip-btn" data-preset="Store Room" data-tpl="bags">Store Room</button>
+          <button type="button" class="chip-btn" data-preset="Electronics" data-tpl="bags">Electronics</button>
+        </div>
+
         <div class="modal-footer">
           <div class="modal-footer-right">
             <button id="area-cancel-btn" class="btn btn-ghost btn-sm" type="button">Cancel</button>
@@ -265,7 +413,7 @@
   </div>
 
   <!-- ==================== PHOTO LIGHTBOX MODAL ==================== -->
-  <div id="lightbox-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+  <div id="lightbox-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true">
     <div class="lightbox-content">
       <button id="lightbox-close-btn" class="lightbox-close" type="button" aria-label="Close">&times;</button>
       <img id="lightbox-img" src="" alt="Inventory item preview" />

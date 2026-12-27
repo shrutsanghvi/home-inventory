@@ -7,46 +7,84 @@
     TOKEN: 'home_inventory_token',
     USER: 'home_inventory_user',
     VIEW_MODE: 'home_inventory_view_mode',
-    STORAGE_MODE: 'home_inventory_storage_mode'
+    STORAGE_MODE: 'home_inventory_storage_mode',
+    LIKED_CONTAINERS: 'home_inventory_liked_containers'
   };
 
-  // Flexible semantic column matchers so any existing or future Google Sheet tab
-  // automatically works as a structured Home Storage System
+  const COLUMN_TEMPLATES = {
+    bags: [
+      'Bag / Container',
+      'Room / Location',
+      'Description / Contents',
+      'Category',
+      'Qty',
+      'Owner',
+      'Status',
+      'Photo / Drive Link',
+      'Notes',
+      'Last Updated'
+    ],
+    clothes: [
+      'Item / Outfit',
+      'Bag / Wardrobe',
+      'Room / Location',
+      'Season / Category',
+      'Size / Qty',
+      'Owner',
+      'Status',
+      'Photo / Drive Link',
+      'Notes',
+      'Last Updated'
+    ],
+    documents: [
+      'Document Name',
+      'Folder / Box',
+      'Room / Safe',
+      'Category',
+      'Owner',
+      'Expiry / Date',
+      'Status',
+      'Scan / Drive Link',
+      'Notes',
+      'Last Updated'
+    ]
+  };
+
   const COL_MATCHERS = {
-    container: /^(bag|bag\s*name|bag\s*\/?\s*container|container|box|suitcase|luggage|pouch|tote|bin|crate|trunk|pack|storage\s*unit)/i,
-    item: /^(item|item\s*name|name|contents|what'?s\s*inside|stuff|things|description|product|title)/i,
-    contents: /^(contents|items|what'?s\s*inside|inside|list|stuff)/i,
-    location: /^(room|location|room\s*\/?\s*location|place|where|cupboard|closet|shelf|rack|drawer|zone|area|kept\s*at|stored\s*in)/i,
-    category: /^(category|type|section|group|kind|tag|tags)/i,
-    qty: /^(qty|quantity|count|nos|no\.|number|pcs|pieces)/i,
+    container: /^(bag|bag\s*name|bag\s*\/?\s*(container|wardrobe)|container|box|suitcase|luggage|pouch|tote|bin|crate|trunk|pack|folder|folder\s*\/?\s*box|storage\s*unit)/i,
+    item: /^(item|item\s*name|item\s*\/?\s*outfit|document\s*name|name|title|product)/i,
+    description: /^(description|desc|description\s*\/?\s*contents|contents|what'?s\s*inside|inside|items|stuff|things|details|summary)/i,
+    location: /^(room|location|room\s*\/?\s*(location|safe)|place|where|cupboard|closet|shelf|rack|drawer|zone|area|kept\s*at|stored\s*in)/i,
+    category: /^(category|season\s*\/?\s*category|type|section|group|kind|tag|tags)/i,
+    qty: /^(qty|quantity|size\s*\/?\s*qty|count|nos|no\.|number|pcs|pieces)/i,
     owner: /^(owner|belongs\s*to|person|for|member|whose)/i,
     status: /^(status|state|condition|availability)/i,
-    photo: /^(photo|image|img|picture|pic|drive|drive\s*link|photo\s*\/?\s*drive\s*link|link|url)/i,
-    notes: /^(notes|note|remarks|comment|comments|details)/i,
-    updated: /^(last\s*updated|updated|updated\s*at|date)/i
+    photo: /^(photo|image|img|picture|pic|drive|drive\s*link|photo\s*\/?\s*drive\s*link|scan\s*\/?\s*drive\s*link|link|url)/i,
+    notes: /^(notes|note|remarks|comment|comments)/i,
+    updated: /^(last\s*updated|updated|updated\s*at|date|expiry)/i
   };
 
   const state = {
     apiUrl: '',
     token: localStorage.getItem(STORAGE_KEYS.TOKEN) || '',
     user: safeJsonParse(localStorage.getItem(STORAGE_KEYS.USER)),
+    selectedMember: null,
     pendingEmail: '',
     resendTimer: null,
     resendSeconds: 0,
     inventory: null,
-    records: [], // Normalized storage records across all tabs
+    records: [],
     activeTab: '__ALL__',
-    storageMode: localStorage.getItem(STORAGE_KEYS.STORAGE_MODE) || 'containers', // 'containers' | 'locations' | 'items'
+    storageMode: localStorage.getItem(STORAGE_KEYS.STORAGE_MODE) || 'containers',
     drilldown: null, // { type: 'container' | 'location', key: string }
     searchQuery: '',
-    filters: {
-      location: '',
-      container: '',
-      category: '',
-      owner: ''
-    },
-    viewMode: localStorage.getItem(STORAGE_KEYS.VIEW_MODE) || 'cards', // 'cards' | 'table'
-    editingContext: null // { originalSheetName, sheetName, rowNumber, headers, prefill }
+    likedOnly: false,
+    likedContainers: new Set(safeJsonParse(localStorage.getItem(STORAGE_KEYS.LIKED_CONTAINERS)) || []),
+    filters: { location: '', container: '', category: '', owner: '' },
+    viewMode: localStorage.getItem(STORAGE_KEYS.VIEW_MODE) || 'cards',
+    editingContext: null,
+    locationEditContainer: null,
+    descEditContext: null
   };
 
   /* ==================== DOM REFS ==================== */
@@ -58,7 +96,8 @@
     authStepEmail: document.getElementById('auth-step-email'),
     authStepOtp: document.getElementById('auth-step-otp'),
     emailForm: document.getElementById('email-form'),
-    emailInput: document.getElementById('email-input'),
+    maskedEmailPreview: document.getElementById('masked-email-preview'),
+    selectUserHint: document.getElementById('select-user-hint'),
     sendOtpBtn: document.getElementById('send-otp-btn'),
     otpEmailDisplay: document.getElementById('otp-email-display'),
     changeEmailBtn: document.getElementById('change-email-btn'),
@@ -70,22 +109,30 @@
     spreadsheetTitle: document.getElementById('spreadsheet-title'),
     syncStatus: document.getElementById('sync-status'),
     userBadge: document.getElementById('user-badge'),
+    printBtn: document.getElementById('print-btn'),
     refreshBtn: document.getElementById('refresh-btn'),
-    addItemBtn: document.getElementById('add-item-btn'),
+    newContainerBtn: document.getElementById('new-container-btn'),
     logoutBtn: document.getElementById('logout-btn'),
 
     kpiStrip: document.getElementById('kpi-strip'),
     modeButtons: Array.from(document.querySelectorAll('.mode-btn')),
+    mobNavButtons: Array.from(document.querySelectorAll('[data-mob-mode]')),
+    mobAddBtn: document.getElementById('mob-add-btn'),
     searchInput: document.getElementById('search-input'),
     clearSearchBtn: document.getElementById('clear-search-btn'),
+    likedFilterBtn: document.getElementById('liked-filter-btn'),
     tabsBar: document.getElementById('tabs-bar'),
+    renameColsBtn: document.getElementById('rename-cols-btn'),
     newAreaBtn: document.getElementById('new-area-btn'),
 
     drilldownBar: document.getElementById('drilldown-bar'),
     drilldownBackBtn: document.getElementById('drilldown-back-btn'),
     drilldownTitle: document.getElementById('drilldown-title'),
     drilldownSub: document.getElementById('drilldown-sub'),
-    drilldownCopyLinkBtn: document.getElementById('drilldown-copy-link-btn'),
+    drilldownLikeBtn: document.getElementById('drilldown-like-btn'),
+    drilldownLocationBtn: document.getElementById('drilldown-location-btn'),
+    drilldownDescBtn: document.getElementById('drilldown-desc-btn'),
+    drilldownPrintBtn: document.getElementById('drilldown-print-btn'),
     drilldownAddBtn: document.getElementById('drilldown-add-btn'),
 
     filtersBar: document.getElementById('filters-bar'),
@@ -106,6 +153,7 @@
     locationsView: document.getElementById('locations-view'),
     cardsContainer: document.getElementById('cards-container'),
     tableContainer: document.getElementById('table-container'),
+    printSheet: document.getElementById('print-sheet'),
 
     itemModal: document.getElementById('item-modal'),
     modalTitle: document.getElementById('modal-title'),
@@ -118,13 +166,43 @@
     modalDeleteBtn: document.getElementById('modal-delete-btn'),
     modalSaveBtn: document.getElementById('modal-save-btn'),
 
+    locationModal: document.getElementById('location-modal'),
+    locationModalDesc: document.getElementById('location-modal-desc'),
+    locationForm: document.getElementById('location-form'),
+    locationNewInput: document.getElementById('location-new-input'),
+    existingLocationsDl: document.getElementById('existing-locations-dl'),
+    locationQuickChips: document.getElementById('location-quick-chips'),
+    locationCloseBtn: document.getElementById('location-close-btn'),
+    locationCancelBtn: document.getElementById('location-cancel-btn'),
+    locationSaveBtn: document.getElementById('location-save-btn'),
+
+    descModal: document.getElementById('desc-modal'),
+    descModalSub: document.getElementById('desc-modal-sub'),
+    descForm: document.getElementById('desc-form'),
+    descTextarea: document.getElementById('desc-textarea'),
+    descCloseBtn: document.getElementById('desc-close-btn'),
+    descCancelBtn: document.getElementById('desc-cancel-btn'),
+    descSaveBtn: document.getElementById('desc-save-btn'),
+
+    colsModal: document.getElementById('cols-modal'),
+    colsForm: document.getElementById('cols-form'),
+    colsSheetSelect: document.getElementById('cols-sheet-select'),
+    colsInputsList: document.getElementById('cols-inputs-list'),
+    addColInputBtn: document.getElementById('add-col-input-btn'),
+    colsInsertRowChk: document.getElementById('cols-insert-row-chk'),
+    colsCloseBtn: document.getElementById('cols-close-btn'),
+    colsCancelBtn: document.getElementById('cols-cancel-btn'),
+    colsSaveBtn: document.getElementById('cols-save-btn'),
+    colPresetBtns: Array.from(document.querySelectorAll('[data-col-preset]')),
+
     areaModal: document.getElementById('area-modal'),
     areaForm: document.getElementById('area-form'),
     areaNameInput: document.getElementById('area-name-input'),
+    areaTemplateSelect: document.getElementById('area-template-select'),
     areaCloseBtn: document.getElementById('area-close-btn'),
     areaCancelBtn: document.getElementById('area-cancel-btn'),
     areaCreateBtn: document.getElementById('area-create-btn'),
-    presetChips: Array.from(document.querySelectorAll('.chip-btn')),
+    areaPresetChips: Array.from(document.querySelectorAll('[data-preset]')),
 
     lightboxModal: document.getElementById('lightbox-modal'),
     lightboxImg: document.getElementById('lightbox-img'),
@@ -199,10 +277,42 @@
     el.appView.classList.toggle('hidden', view !== 'app');
   }
 
-  /* ==================== API CLIENT ==================== */
+  /* ==================== MASKED EMAIL AUTH ==================== */
+  function maskEmail(email) {
+    const parts = String(email || '').trim().split('@');
+    if (parts.length !== 2) return '***';
+    const local = parts[0];
+    const domain = parts[1];
+    const visible = local.slice(0, Math.min(2, local.length));
+    const maskedPart = '*'.repeat(Math.max(4, local.length - visible.length));
+    return visible + maskedPart + '@' + domain;
+  }
+
+  function renderFamilyPills() {
+    const members = CONFIG.FAMILY_MEMBERS || [];
+    el.familyPills.innerHTML = '';
+    members.forEach((m) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'family-pill';
+      btn.innerHTML =
+        '<span class="family-avatar">' + escapeHtml(m.initials || m.name[0]) + '</span>' +
+        '<span class="family-name">' + escapeHtml(m.name) + '</span>';
+      btn.addEventListener('click', () => {
+        state.selectedMember = m;
+        document.querySelectorAll('.family-pill').forEach((p) => p.classList.remove('active'));
+        btn.classList.add('active');
+        el.maskedEmailPreview.textContent = maskEmail(m.email);
+        el.emailForm.classList.remove('hidden');
+        el.selectUserHint.classList.add('hidden');
+      });
+      el.familyPills.appendChild(btn);
+    });
+  }
+
   async function apiPost(payload) {
     if (!state.apiUrl) {
-      throw new Error('Apps Script Web App URL is not configured.');
+      throw new Error('Backend endpoint is not configured.');
     }
 
     const res = await fetch(state.apiUrl, {
@@ -216,7 +326,7 @@
     try {
       data = JSON.parse(text);
     } catch (e) {
-      throw new Error('Unexpected response from Google Apps Script. Verify deployment access is "Anyone".');
+      throw new Error('Unexpected response from backend.');
     }
 
     if (data && data.authError) {
@@ -227,27 +337,6 @@
     }
 
     return data;
-  }
-
-  /* ==================== AUTH ==================== */
-  function renderFamilyPills() {
-    const members = CONFIG.FAMILY_MEMBERS || [];
-    el.familyPills.innerHTML = '';
-    members.forEach((m) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'family-pill';
-      btn.innerHTML =
-        '<span class="family-avatar">' + escapeHtml(m.initials || m.name[0]) + '</span>' +
-        '<span class="family-name">' + escapeHtml(m.name) + '</span>';
-      btn.addEventListener('click', () => {
-        el.emailInput.value = m.email;
-        document.querySelectorAll('.family-pill').forEach((p) => p.classList.remove('active'));
-        btn.classList.add('active');
-        el.emailInput.focus();
-      });
-      el.familyPills.appendChild(btn);
-    });
   }
 
   async function handleRequestOtp(email) {
@@ -262,13 +351,13 @@
         return;
       }
       state.pendingEmail = cleanEmail;
-      el.otpEmailDisplay.textContent = cleanEmail;
+      el.otpEmailDisplay.textContent = maskEmail(cleanEmail);
       el.authStepEmail.classList.add('hidden');
       el.authStepOtp.classList.remove('hidden');
       clearOtpInputs();
       el.otpBoxes[0].focus();
       startResendCooldown(30);
-      toast('6-digit OTP sent! Check your email inbox.', 'success');
+      toast('6-digit OTP sent! Check your email.', 'success');
     } catch (err) {
       toast(err.message || 'Network error while sending OTP.', 'error');
     } finally {
@@ -304,7 +393,7 @@
 
       updateUserBadge();
       showView('app');
-      toast('Welcome, ' + (state.user.name || state.user.email) + '!', 'success');
+      toast('Welcome, ' + (state.user.name || 'Family') + '!', 'success');
       await loadInventory();
       applyHashDeepLink();
     } catch (err) {
@@ -337,7 +426,7 @@
 
   function updateUserBadge() {
     if (state.user) {
-      el.userBadge.textContent = state.user.name || state.user.email;
+      el.userBadge.textContent = state.user.name || 'Family';
     }
   }
 
@@ -362,12 +451,12 @@
     }, 1000);
   }
 
-  /* ==================== SCHEMA ANALYSIS & NORMALIZATION ==================== */
+  /* ==================== SCHEMA & NORMALIZATION ==================== */
   function analyzeSheetSchema(headers) {
     const map = {
       container: -1,
       item: -1,
-      contents: -1,
+      description: -1,
       location: -1,
       category: -1,
       qty: -1,
@@ -387,8 +476,10 @@
       });
     });
 
-    // If no explicit item column, pick first column that isn't photo/location/qty
-    if (map.item === -1) {
+    if (map.item === -1 && map.container === -1 && headers.length > 0) {
+      map.container = 0;
+      if (headers.length > 1) map.description = 1;
+    } else if (map.item === -1) {
       for (let i = 0; i < headers.length; i++) {
         if (i !== map.photo && i !== map.location && i !== map.qty) {
           map.item = i;
@@ -402,7 +493,6 @@
   function splitContentsList(rawText) {
     const text = String(rawText || '').trim();
     if (!text) return [];
-    // Split on newlines, bullets, semicolons, or commas if it looks like a multi-item list
     if (/[\n•;]/.test(text) || (text.includes(',') && text.length > 18)) {
       return text
         .split(/[\n•;,]+/)
@@ -426,7 +516,7 @@
 
         const rawContainer = getVal(schema.container);
         const rawItem = getVal(schema.item);
-        const rawContents = getVal(schema.contents);
+        const rawDesc = getVal(schema.description);
         const rawLocation = getVal(schema.location);
         const rawCategory = getVal(schema.category);
         const rawQty = getVal(schema.qty);
@@ -435,12 +525,9 @@
         const rawNotes = getVal(schema.notes);
         const drivePhoto = findFirstDriveLink(row);
 
-        // Determine container name:
-        // 1. Explicit Bag/Container column
-        // 2. Else if sheet tab itself represents a bag/area, use Sheet Name (or first column if contents column exists)
         const containerName =
           rawContainer ||
-          (schema.contents >= 0 && rawItem && schema.contents !== schema.item ? rawItem : '') ||
+          (schema.description >= 0 && rawItem && schema.description !== schema.item ? rawItem : '') ||
           sheet.name;
 
         const locationName = rawLocation || sheet.name;
@@ -450,8 +537,9 @@
           row.values.find((v) => String(v || '').trim() !== '') ||
           'Untitled Item';
 
-        const parsedItems = rawContents
-          ? splitContentsList(rawContents)
+        const descriptionText = rawDesc || rawNotes || '';
+        const parsedItems = descriptionText
+          ? splitContentsList(descriptionText)
           : splitContentsList(title);
 
         const searchBlob = (
@@ -460,6 +548,8 @@
           containerName +
           ' ' +
           locationName +
+          ' ' +
+          descriptionText +
           ' ' +
           row.values.join(' ') +
           ' ' +
@@ -473,6 +563,7 @@
           title: title,
           container: containerName,
           location: locationName,
+          description: descriptionText,
           category: rawCategory,
           qty: rawQty,
           owner: rawOwner,
@@ -486,6 +577,24 @@
     });
 
     return records;
+  }
+
+  /* ==================== LIKES ==================== */
+  function toggleLikeContainer(containerName) {
+    if (!containerName) return;
+    if (state.likedContainers.has(containerName)) {
+      state.likedContainers.delete(containerName);
+      toast('Removed "' + containerName + '" from Liked.');
+    } else {
+      state.likedContainers.add(containerName);
+      toast('Liked "' + containerName + '" ♥', 'success');
+    }
+    localStorage.setItem(
+      STORAGE_KEYS.LIKED_CONTAINERS,
+      JSON.stringify(Array.from(state.likedContainers))
+    );
+    renderKpis();
+    renderWorkspace();
   }
 
   /* ==================== LOAD & RENDER ==================== */
@@ -547,6 +656,7 @@
   function getFilteredRecords() {
     const query = state.searchQuery.trim().toLowerCase();
     return getTabScopedRecords().filter((rec) => {
+      if (state.likedOnly && !state.likedContainers.has(rec.container)) return false;
       if (state.drilldown) {
         if (state.drilldown.type === 'container' && rec.container !== state.drilldown.key) {
           return false;
@@ -568,8 +678,7 @@
     const recs = getTabScopedRecords();
     const containers = new Set(recs.map((r) => r.container).filter(Boolean));
     const locations = new Set(recs.map((r) => r.location).filter(Boolean));
-    const withPhotos = recs.filter((r) => Boolean(r.photo)).length;
-    const totalEntries = recs.length;
+    const likedCount = Array.from(containers).filter((c) => state.likedContainers.has(c)).length;
 
     el.kpiStrip.innerHTML = '';
 
@@ -577,26 +686,30 @@
       {
         label: 'Bags & Containers',
         value: containers.size,
-        sub: 'Click to browse bags',
+        sub: 'Tap to browse bags',
         onClick: () => setStorageMode('containers')
       },
       {
         label: 'Rooms & Locations',
         value: locations.size,
-        sub: 'Where things are kept',
+        sub: 'Where things live',
         onClick: () => setStorageMode('locations')
       },
       {
         label: 'Stored Entries',
-        value: totalEntries,
-        sub: 'Across ' + ((state.inventory && state.inventory.sheets.length) || 0) + ' area(s)',
+        value: recs.length,
+        sub: ((state.inventory && state.inventory.sheets.length) || 0) + ' storage area(s)',
         onClick: () => setStorageMode('items')
       },
       {
-        label: 'With Drive Photos',
-        value: withPhotos,
-        sub: 'Visual inventory',
-        onClick: () => setStorageMode('containers')
+        label: 'Liked Containers',
+        value: likedCount,
+        sub: 'Quick-access favorites',
+        onClick: () => {
+          state.likedOnly = !state.likedOnly;
+          updateLikedFilterUI();
+          setStorageMode('containers');
+        }
       }
     ];
 
@@ -669,34 +782,45 @@
     selectEl.value = current || '';
   }
 
+  function updateLikedFilterUI() {
+    el.likedFilterBtn.classList.toggle('active', state.likedOnly);
+    el.likedFilterBtn.textContent = state.likedOnly ? '♥ Liked' : '♡ Liked';
+  }
+
   function renderWorkspace() {
     hideAllDataViews();
 
     const filtered = getFilteredRecords();
     const isDrilldown = Boolean(state.drilldown);
 
-    // Drilldown header
     if (isDrilldown) {
       el.drilldownBar.classList.remove('hidden');
-      const icon = state.drilldown.type === 'container' ? '🧳 ' : '📍 ';
-      el.drilldownTitle.textContent = icon + state.drilldown.key;
+      const isContainer = state.drilldown.type === 'container';
+      el.drilldownTitle.textContent = (isContainer ? '🧳 ' : '📍 ') + state.drilldown.key;
       const locs = distinctSorted(filtered.map((r) => r.location));
       const bags = distinctSorted(filtered.map((r) => r.container));
-      el.drilldownSub.textContent =
-        state.drilldown.type === 'container'
-          ? filtered.length + ' item(s)' + (locs.length ? ' • Located in ' + locs.join(', ') : '')
-          : filtered.length + ' item(s) across ' + bags.length + ' bag(s) / container(s)';
-      el.drilldownAddBtn.textContent =
-        state.drilldown.type === 'container' ? '+ Add to Bag' : '+ Add in Room';
+      el.drilldownSub.textContent = isContainer
+        ? filtered.length + ' entr' + (filtered.length === 1 ? 'y' : 'ies') + (locs.length ? ' • Located in ' + locs.join(', ') : '')
+        : filtered.length + ' entr' + (filtered.length === 1 ? 'y' : 'ies') + ' across ' + bags.length + ' bag(s)';
+
+      el.drilldownLikeBtn.classList.toggle('hidden', !isContainer);
+      el.drilldownLocationBtn.classList.toggle('hidden', !isContainer);
+      el.drilldownDescBtn.classList.toggle('hidden', !isContainer);
+
+      if (isContainer) {
+        const liked = state.likedContainers.has(state.drilldown.key);
+        el.drilldownLikeBtn.textContent = liked ? '♥ Liked' : '♡ Like';
+        el.drilldownLikeBtn.classList.toggle('liked-toggle-btn', true);
+        el.drilldownLikeBtn.classList.toggle('active', liked);
+      }
+      el.drilldownAddBtn.textContent = isContainer ? '+ Add to Bag' : '+ Add in Room';
     } else {
       el.drilldownBar.classList.add('hidden');
     }
 
-    // Show filters bar in All Items mode or inside a Drilldown
     const showItemList = state.storageMode === 'items' || isDrilldown;
     el.filtersBar.classList.toggle('hidden', !showItemList);
 
-    // Stats strip
     el.statsStrip.innerHTML =
       '<span>Showing <strong>' + filtered.length + '</strong> entr' + (filtered.length === 1 ? 'y' : 'ies') + '</span>' +
       (CONFIG.SPREADSHEET_URL
@@ -705,10 +829,14 @@
 
     if (!filtered.length) {
       el.emptyState.classList.remove('hidden');
-      el.emptyTitle.textContent = state.searchQuery ? 'Nothing found for "' + state.searchQuery + '"' : 'No items here yet';
-      el.emptySub.textContent = state.searchQuery
-        ? 'Try a shorter keyword or clear your filters.'
-        : 'Click "+ Add Item" to start organizing your home storage.';
+      el.emptyTitle.textContent = state.likedOnly
+        ? 'No liked containers yet'
+        : state.searchQuery
+        ? 'Nothing found for "' + state.searchQuery + '"'
+        : 'No items here yet';
+      el.emptySub.textContent = state.likedOnly
+        ? 'Tap the ♡ heart on any bag or container to favorite it.'
+        : 'Try another search or tap "+ Container" to add one.';
       return;
     }
 
@@ -722,7 +850,7 @@
   }
 
   /* ==================== VIEW 1: BAGS & CONTAINERS ==================== */
-  function renderContainersGrid(records) {
+  function groupByContainer(records) {
     const groups = new Map();
     records.forEach((rec) => {
       const key = rec.container || 'Uncategorized';
@@ -735,6 +863,7 @@
           statuses: new Set(),
           sheets: new Set(),
           photo: null,
+          description: '',
           previewItems: []
         });
       }
@@ -745,6 +874,7 @@
       if (rec.status) g.statuses.add(rec.status);
       g.sheets.add(rec.sheet.name);
       if (!g.photo && rec.photo) g.photo = rec.photo;
+      if (!g.description && rec.description) g.description = rec.description;
       rec.parsedItems.forEach((item) => {
         if (item && item.toLowerCase() !== key.toLowerCase() && g.previewItems.length < 12) {
           g.previewItems.push(item);
@@ -752,97 +882,161 @@
       });
     });
 
+    return Array.from(groups.values()).sort((a, b) => {
+      const aLiked = state.likedContainers.has(a.name) ? 1 : 0;
+      const bLiked = state.likedContainers.has(b.name) ? 1 : 0;
+      if (aLiked !== bLiked) return bLiked - aLiked;
+      return a.name.localeCompare(b.name);
+    });
+  }
+
+  function renderContainersGrid(records) {
+    const groups = groupByContainer(records);
     const frag = document.createDocumentFragment();
-    Array.from(groups.values())
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .forEach((g) => {
-        const card = document.createElement('article');
-        card.className = 'container-card';
 
-        // Photo area
-        const photoDiv = document.createElement('div');
-        photoDiv.className = 'container-photo';
-        if (g.photo) {
-          photoDiv.innerHTML =
-            '<img loading="lazy" src="' + escapeAttr(g.photo.thumbUrl) + '" alt="' + escapeAttr(g.name) + '" />' +
-            '<span class="container-photo-count">' + g.records.length + ' entr' + (g.records.length === 1 ? 'y' : 'ies') + '</span>';
-          const img = photoDiv.querySelector('img');
-          img.addEventListener('error', () => {
-            photoDiv.innerHTML =
-              '<span class="container-photo-placeholder">🧳</span>' +
-              '<span class="container-photo-count">' + g.records.length + ' entr' + (g.records.length === 1 ? 'y' : 'ies') + '</span>';
-          });
-        } else {
-          photoDiv.innerHTML =
-            '<span class="container-photo-placeholder">🧳</span>' +
-            '<span class="container-photo-count">' + g.records.length + ' entr' + (g.records.length === 1 ? 'y' : 'ies') + '</span>';
-        }
-        card.appendChild(photoDiv);
+    groups.forEach((g) => {
+      const isLiked = state.likedContainers.has(g.name);
+      const card = document.createElement('article');
+      card.className = 'container-card' + (isLiked ? ' liked' : '');
 
-        // Body
-        const body = document.createElement('div');
-        body.className = 'container-body';
+      const openDrilldown = () => {
+        state.drilldown = { type: 'container', key: g.name };
+        window.history.replaceState(null, '', '#bag=' + encodeURIComponent(g.name));
+        renderWorkspace();
+      };
 
-        const title = document.createElement('h3');
-        title.className = 'container-title';
-        title.textContent = g.name;
-        body.appendChild(title);
-
-        // Badges (Location, Owner, Status, Sheet)
-        const badges = document.createElement('div');
-        badges.className = 'badges-row';
-        Array.from(g.locations).slice(0, 2).forEach((loc) => {
-          badges.innerHTML += '<span class="badge badge-location">📍 ' + escapeHtml(loc) + '</span>';
+      // Photo area + Like FAB
+      const photoDiv = document.createElement('div');
+      photoDiv.className = 'container-photo';
+      if (g.photo) {
+        photoDiv.innerHTML =
+          '<img loading="lazy" src="' + escapeAttr(g.photo.thumbUrl) + '" alt="' + escapeAttr(g.name) + '" />' +
+          '<span class="container-photo-count">' + g.records.length + ' entr' + (g.records.length === 1 ? 'y' : 'ies') + '</span>';
+        const img = photoDiv.querySelector('img');
+        img.addEventListener('error', () => {
+          img.remove();
+          const ph = document.createElement('span');
+          ph.className = 'container-photo-placeholder';
+          ph.textContent = '🧳';
+          photoDiv.prepend(ph);
         });
-        Array.from(g.owners).slice(0, 2).forEach((o) => {
-          badges.innerHTML += '<span class="badge badge-owner">👤 ' + escapeHtml(o) + '</span>';
-        });
-        Array.from(g.statuses).slice(0, 1).forEach((s) => {
-          badges.innerHTML += '<span class="badge badge-status">' + escapeHtml(s) + '</span>';
-        });
-        if (state.activeTab === '__ALL__') {
-          Array.from(g.sheets).slice(0, 1).forEach((sh) => {
-            if (sh !== g.name) {
-              badges.innerHTML += '<span class="badge badge-tab">' + escapeHtml(sh) + '</span>';
-            }
-          });
-        }
-        if (badges.innerHTML) body.appendChild(badges);
+      } else {
+        photoDiv.innerHTML =
+          '<span class="container-photo-placeholder">🧳</span>' +
+          '<span class="container-photo-count">' + g.records.length + ' entr' + (g.records.length === 1 ? 'y' : 'ies') + '</span>';
+      }
 
-        // Preview chips of contents inside
-        if (g.previewItems.length) {
-          const chips = document.createElement('div');
-          chips.className = 'preview-chips';
-          const visible = g.previewItems.slice(0, 5);
-          visible.forEach((it) => {
-            const sp = document.createElement('span');
-            sp.className = 'preview-chip';
-            sp.textContent = it;
-            chips.appendChild(sp);
-          });
-          if (g.previewItems.length > 5) {
-            const more = document.createElement('span');
-            more.className = 'preview-chip more';
-            more.textContent = '+' + (g.previewItems.length - 5) + ' more';
-            chips.appendChild(more);
-          }
-          body.appendChild(chips);
-        }
-
-        const footer = document.createElement('div');
-        footer.className = 'container-footer';
-        footer.innerHTML = '<span>Open container</span><span>&rarr;</span>';
-        body.appendChild(footer);
-
-        card.appendChild(body);
-        card.addEventListener('click', () => {
-          state.drilldown = { type: 'container', key: g.name };
-          window.history.replaceState(null, '', '#bag=' + encodeURIComponent(g.name));
-          renderWorkspace();
-        });
-
-        frag.appendChild(card);
+      const likeBtn = document.createElement('button');
+      likeBtn.type = 'button';
+      likeBtn.className = 'like-fab' + (isLiked ? ' liked' : '');
+      likeBtn.setAttribute('aria-label', isLiked ? 'Unlike container' : 'Like container');
+      likeBtn.textContent = isLiked ? '♥' : '♡';
+      likeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleLikeContainer(g.name);
       });
+      photoDiv.appendChild(likeBtn);
+      photoDiv.addEventListener('click', openDrilldown);
+      card.appendChild(photoDiv);
+
+      // Body
+      const body = document.createElement('div');
+      body.className = 'container-body';
+
+      const title = document.createElement('h3');
+      title.className = 'container-title';
+      title.textContent = g.name;
+      title.addEventListener('click', openDrilldown);
+      body.appendChild(title);
+
+      const badges = document.createElement('div');
+      badges.className = 'badges-row';
+      Array.from(g.locations).slice(0, 2).forEach((loc) => {
+        badges.innerHTML += '<span class="badge badge-location">📍 ' + escapeHtml(loc) + '</span>';
+      });
+      Array.from(g.owners).slice(0, 2).forEach((o) => {
+        badges.innerHTML += '<span class="badge badge-owner">👤 ' + escapeHtml(o) + '</span>';
+      });
+      Array.from(g.statuses).slice(0, 1).forEach((s) => {
+        badges.innerHTML += '<span class="badge badge-status">' + escapeHtml(s) + '</span>';
+      });
+      if (state.activeTab === '__ALL__') {
+        Array.from(g.sheets).slice(0, 1).forEach((sh) => {
+          if (sh !== g.name) {
+            badges.innerHTML += '<span class="badge badge-tab">' + escapeHtml(sh) + '</span>';
+          }
+        });
+      }
+      if (badges.innerHTML) body.appendChild(badges);
+
+      if (g.description) {
+        const descP = document.createElement('p');
+        descP.className = 'container-desc';
+        descP.textContent = g.description;
+        body.appendChild(descP);
+      }
+
+      if (g.previewItems.length) {
+        const chips = document.createElement('div');
+        chips.className = 'preview-chips';
+        g.previewItems.slice(0, 4).forEach((it) => {
+          const sp = document.createElement('span');
+          sp.className = 'preview-chip';
+          sp.textContent = it;
+          chips.appendChild(sp);
+        });
+        if (g.previewItems.length > 4) {
+          const more = document.createElement('span');
+          more.className = 'preview-chip more';
+          more.textContent = '+' + (g.previewItems.length - 4) + ' more';
+          chips.appendChild(more);
+        }
+        body.appendChild(chips);
+      }
+
+      // Quick Actions: Move Location, Edit Description, Open
+      const actions = document.createElement('div');
+      actions.className = 'container-quick-actions';
+
+      const leftGroup = document.createElement('div');
+      leftGroup.className = 'quick-action-group';
+
+      const moveBtn = document.createElement('button');
+      moveBtn.type = 'button';
+      moveBtn.className = 'mini-btn';
+      moveBtn.textContent = '📍 Move';
+      moveBtn.title = 'Change location of this bag/container';
+      moveBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openLocationModal(g.name);
+      });
+
+      const descBtn = document.createElement('button');
+      descBtn.type = 'button';
+      descBtn.className = 'mini-btn';
+      descBtn.textContent = '✏️ Desc';
+      descBtn.title = 'Update description';
+      descBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openDescModal(g.name);
+      });
+
+      leftGroup.appendChild(moveBtn);
+      leftGroup.appendChild(descBtn);
+
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'mini-btn primary';
+      openBtn.textContent = 'Open →';
+      openBtn.addEventListener('click', openDrilldown);
+
+      actions.appendChild(leftGroup);
+      actions.appendChild(openBtn);
+      body.appendChild(actions);
+
+      card.appendChild(body);
+      frag.appendChild(card);
+    });
 
     el.containersView.innerHTML = '';
     el.containersView.appendChild(frag);
@@ -855,11 +1049,7 @@
     records.forEach((rec) => {
       const key = rec.location || 'General Storage';
       if (!groups.has(key)) {
-        groups.set(key, {
-          name: key,
-          records: [],
-          containers: new Set()
-        });
+        groups.set(key, { name: key, records: [], containers: new Set() });
       }
       const g = groups.get(key);
       g.records.push(rec);
@@ -872,7 +1062,6 @@
       .forEach((g) => {
         const card = document.createElement('article');
         card.className = 'location-card';
-
         const containerList = Array.from(g.containers).slice(0, 5);
         card.innerHTML =
           '<div class="location-head">' +
@@ -894,7 +1083,6 @@
           window.history.replaceState(null, '', '#room=' + encodeURIComponent(g.name));
           renderWorkspace();
         });
-
         frag.appendChild(card);
       });
 
@@ -903,7 +1091,7 @@
     el.locationsView.classList.remove('hidden');
   }
 
-  /* ==================== VIEW 3: ITEMS (CARDS / TABLE) ==================== */
+  /* ==================== VIEW 3: ITEMS ==================== */
   function renderItemsView(records) {
     const singleSheet = new Set(records.map((r) => r.sheet.name)).size === 1;
     el.layoutToggle.classList.toggle('hidden', !singleSheet);
@@ -948,7 +1136,6 @@
         (rec.qty ? '<span class="badge badge-tab">Qty: ' + escapeHtml(rec.qty) + '</span>' : '') +
         '</div>';
 
-      // Structured badges (Bag, Location, Owner, Status)
       const badges = document.createElement('div');
       badges.className = 'badges-row';
       if (rec.container && rec.container !== rec.title) {
@@ -965,8 +1152,7 @@
       }
       if (badges.innerHTML) body.appendChild(badges);
 
-      // If contents column has multiple items, show as clean chips
-      if (schema.contents >= 0 && rec.parsedItems.length > 1) {
+      if (schema.description >= 0 && rec.parsedItems.length > 1) {
         const chips = document.createElement('div');
         chips.className = 'item-contents-list';
         rec.parsedItems.forEach((it) => {
@@ -978,11 +1164,10 @@
         body.appendChild(chips);
       }
 
-      // Remaining non-empty fields
       const fieldsWrap = document.createElement('div');
       fieldsWrap.className = 'item-fields';
       const skipCols = new Set([schema.item, schema.container, schema.location, schema.owner, schema.status, schema.qty]);
-      if (schema.contents >= 0 && rec.parsedItems.length > 1) skipCols.add(schema.contents);
+      if (schema.description >= 0 && rec.parsedItems.length > 1) skipCols.add(schema.description);
 
       sheet.headers.forEach((header, idx) => {
         if (skipCols.has(idx)) return;
@@ -1029,7 +1214,7 @@
       editBtn.type = 'button';
       editBtn.className = 'btn btn-secondary btn-sm';
       editBtn.textContent = 'Edit / Move';
-      editBtn.addEventListener('click', () => openItemModal(sheet, row, null));
+      editBtn.addEventListener('click', () => openItemModal(sheet, row, null, false));
       actions.appendChild(editBtn);
 
       body.appendChild(actions);
@@ -1104,7 +1289,7 @@
       editBtn.type = 'button';
       editBtn.className = 'btn btn-ghost btn-sm';
       editBtn.textContent = 'Edit';
-      editBtn.addEventListener('click', () => openItemModal(sheet, row, null));
+      editBtn.addEventListener('click', () => openItemModal(sheet, row, null, false));
       actionTd.appendChild(editBtn);
       tr.appendChild(actionTd);
       tbody.appendChild(tr);
@@ -1115,8 +1300,329 @@
     el.tableContainer.appendChild(table);
   }
 
-  /* ==================== ADD / EDIT / MOVE ITEM MODAL ==================== */
-  function openItemModal(sheet, row, prefill) {
+  /* ==================== PRETTY PRINT GENERATOR ==================== */
+  function triggerPrettyPrint() {
+    const records = getFilteredRecords();
+    if (!records.length) {
+      toast('Nothing to print in the current view.', 'error');
+      return;
+    }
+
+    const scopeLabel = state.drilldown
+      ? (state.drilldown.type === 'container' ? 'Container: ' : 'Room: ') + state.drilldown.key
+      : state.activeTab === '__ALL__'
+      ? 'Complete Home Storage'
+      : 'Area: ' + state.activeTab;
+
+    const groups = groupByContainer(records);
+    const locations = distinctSorted(records.map((r) => r.location));
+    const dateStr = new Date().toLocaleDateString(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric'
+    });
+
+    let html =
+      '<div class="print-header">' +
+      '<div><h1>' + escapeHtml((state.inventory && state.inventory.spreadsheetName) || 'Sanghvi Home Storage') + '</h1>' +
+      '<div style="color:#475569;margin-top:4px;font-size:10.5pt;">' + escapeHtml(scopeLabel) + '</div></div>' +
+      '<div class="print-meta">Printed: ' + escapeHtml(dateStr) + '<br/>Prepared by: ' + escapeHtml((state.user && state.user.name) || 'Family') + '</div>' +
+      '</div>' +
+      '<div class="print-summary-bar">' +
+      '<span><strong>Containers / Bags:</strong> ' + groups.length + '</span>' +
+      '<span><strong>Locations:</strong> ' + locations.length + '</span>' +
+      '<span><strong>Total Entries:</strong> ' + records.length + '</span>' +
+      '</div>';
+
+    groups.forEach((g) => {
+      const locText = Array.from(g.locations).join(', ') || 'General Storage';
+      const ownerText = Array.from(g.owners).join(', ');
+      const sheet = g.records[0].sheet;
+      const visibleCols = sheet.headers
+        .map((h, idx) => ({ h, idx }))
+        .filter(({ idx }) => idx !== sheet._schema.photo);
+
+      html +=
+        '<div class="print-container-block">' +
+        '<div class="print-container-head">' +
+        '<span class="print-container-title">' +
+        (state.likedContainers.has(g.name) ? '★ ' : '') +
+        escapeHtml(g.name) +
+        '</span>' +
+        '<span class="print-container-meta">Location: <strong>' + escapeHtml(locText) + '</strong>' +
+        (ownerText ? ' &bull; Owner: ' + escapeHtml(ownerText) : '') +
+        ' &bull; ' + g.records.length + ' item(s)</span>' +
+        '</div>' +
+        '<table class="print-table"><thead><tr><th class="print-check">✓</th>' +
+        visibleCols.map((c) => '<th>' + escapeHtml(c.h) + '</th>').join('') +
+        '</tr></thead><tbody>';
+
+      g.records.forEach((rec) => {
+        html += '<tr><td class="print-check">☐</td>';
+        visibleCols.forEach(({ idx }) => {
+          html += '<td>' + escapeHtml(String(rec.row.values[idx] || '')) + '</td>';
+        });
+        html += '</tr>';
+      });
+
+      html += '</tbody></table></div>';
+    });
+
+    el.printSheet.innerHTML = html;
+    window.print();
+  }
+
+  /* ==================== CHANGE CONTAINER LOCATION MODAL ==================== */
+  function openLocationModal(containerName) {
+    const recs = state.records.filter((r) => r.container === containerName);
+    if (!recs.length) return;
+
+    state.locationEditContainer = containerName;
+    const currentLocs = distinctSorted(recs.map((r) => r.location));
+    el.locationModalDesc.textContent =
+      'Move "' + containerName + '" (' + recs.length + ' entr' + (recs.length === 1 ? 'y' : 'ies') + '). Current: ' +
+      (currentLocs.join(', ') || 'Unassigned');
+
+    const allLocations = distinctSorted(
+      state.records
+        .map((r) => r.location)
+        .concat(['Master Bedroom', 'Guest Room', 'Store Room', 'Loft', 'Wardrobe', 'Living Room'])
+    );
+
+    el.existingLocationsDl.innerHTML = allLocations
+      .map((l) => '<option value="' + escapeAttr(l) + '"></option>')
+      .join('');
+
+    el.locationQuickChips.innerHTML = '';
+    allLocations.slice(0, 8).forEach((loc) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip-btn';
+      btn.textContent = loc;
+      btn.addEventListener('click', () => {
+        el.locationNewInput.value = loc;
+      });
+      el.locationQuickChips.appendChild(btn);
+    });
+
+    el.locationNewInput.value = currentLocs[0] || '';
+    el.locationModal.classList.remove('hidden');
+    el.locationNewInput.focus();
+  }
+
+  function closeLocationModal() {
+    el.locationModal.classList.add('hidden');
+    state.locationEditContainer = null;
+  }
+
+  async function handleSaveContainerLocation(e) {
+    e.preventDefault();
+    const containerName = state.locationEditContainer;
+    const newLoc = el.locationNewInput.value.trim();
+    if (!containerName || !newLoc) return;
+
+    const recs = state.records.filter((r) => r.container === containerName);
+    setButtonLoading(el.locationSaveBtn, true, 'Moving...');
+
+    try {
+      // Ensure every affected sheet has a Location column; if not, add "Room / Location" automatically
+      const affectedSheets = new Map();
+      recs.forEach((r) => affectedSheets.set(r.sheet.name, r.sheet));
+
+      for (const sheet of affectedSheets.values()) {
+        if (sheet._schema.location === -1) {
+          const newHeaders = sheet.headers.concat(['Room / Location']);
+          const res = await apiPost({
+            action: 'rename_columns',
+            token: state.token,
+            sheetName: sheet.name,
+            headers: newHeaders
+          });
+          if (!res.ok) throw new Error(res.error || 'Could not add Location column.');
+          sheet.headers = newHeaders;
+          sheet._schema.location = newHeaders.length - 1;
+        }
+      }
+
+      const updates = recs.map((r) => ({
+        sheetName: r.sheet.name,
+        rowNumber: r.row.rowNumber,
+        colIndex: r.sheet._schema.location + 1,
+        value: newLoc
+      }));
+
+      const data = await apiPost({
+        action: 'batch_update_cells',
+        token: state.token,
+        updates: updates
+      });
+      if (!data.ok) {
+        toast(data.error || 'Could not update location.', 'error');
+        return;
+      }
+
+      closeLocationModal();
+      toast('Moved "' + containerName + '" to ' + newLoc + '!', 'success');
+      await loadInventory();
+    } catch (err) {
+      toast(err.message || 'Location update failed.', 'error');
+    } finally {
+      setButtonLoading(el.locationSaveBtn, false, 'Update Location');
+    }
+  }
+
+  /* ==================== UPDATE CONTAINER DESCRIPTION MODAL ==================== */
+  function openDescModal(containerName) {
+    const recs = state.records.filter((r) => r.container === containerName);
+    if (!recs.length) return;
+
+    const primaryRec = recs[0];
+    state.descEditContext = { containerName: containerName, rec: primaryRec };
+    el.descModalSub.textContent = 'Editing description for "' + containerName + '" (' + primaryRec.sheet.name + ')';
+    el.descTextarea.value = primaryRec.description || '';
+    el.descModal.classList.remove('hidden');
+    el.descTextarea.focus();
+  }
+
+  function closeDescModal() {
+    el.descModal.classList.add('hidden');
+    state.descEditContext = null;
+  }
+
+  async function handleSaveDescription(e) {
+    e.preventDefault();
+    if (!state.descEditContext) return;
+
+    const { containerName, rec } = state.descEditContext;
+    const newDesc = el.descTextarea.value.trim();
+    const sheet = rec.sheet;
+
+    setButtonLoading(el.descSaveBtn, true, 'Saving...');
+    try {
+      let targetCol = sheet._schema.description;
+      if (targetCol === -1) targetCol = sheet._schema.notes;
+
+      if (targetCol === -1) {
+        const newHeaders = sheet.headers.concat(['Description / Contents']);
+        const res = await apiPost({
+          action: 'rename_columns',
+          token: state.token,
+          sheetName: sheet.name,
+          headers: newHeaders
+        });
+        if (!res.ok) throw new Error(res.error || 'Could not add Description column.');
+        sheet.headers = newHeaders;
+        targetCol = newHeaders.length - 1;
+      }
+
+      const data = await apiPost({
+        action: 'batch_update_cells',
+        token: state.token,
+        updates: [
+          {
+            sheetName: sheet.name,
+            rowNumber: rec.row.rowNumber,
+            colIndex: targetCol + 1,
+            value: newDesc
+          }
+        ]
+      });
+
+      if (!data.ok) {
+        toast(data.error || 'Failed to update description.', 'error');
+        return;
+      }
+
+      closeDescModal();
+      toast('Description updated for "' + containerName + '"!', 'success');
+      await loadInventory();
+    } catch (err) {
+      toast(err.message || 'Description update failed.', 'error');
+    } finally {
+      setButtonLoading(el.descSaveBtn, false, 'Save Description');
+    }
+  }
+
+  /* ==================== NAME / EDIT COLUMNS MODAL ==================== */
+  function openColsModal() {
+    const sheets = (state.inventory && state.inventory.sheets) || [];
+    if (!sheets.length) return;
+
+    el.colsSheetSelect.innerHTML = sheets
+      .map((s) => '<option value="' + escapeAttr(s.name) + '">' + escapeHtml(s.name) + '</option>')
+      .join('');
+
+    const defaultSheet =
+      sheets.find((s) => s.name === state.activeTab) || sheets[0];
+    el.colsSheetSelect.value = defaultSheet.name;
+    el.colsInsertRowChk.checked = false;
+    renderColInputs(defaultSheet.headers);
+    el.colsModal.classList.remove('hidden');
+  }
+
+  function renderColInputs(headers) {
+    el.colsInputsList.innerHTML = '';
+    const list = headers && headers.length ? headers : ['Column 1', 'Column 2', 'Column 3'];
+    list.forEach((h, idx) => appendColInputRow(h, idx + 1));
+  }
+
+  function appendColInputRow(value, num) {
+    const row = document.createElement('div');
+    row.className = 'col-edit-row';
+    const label = document.createElement('span');
+    label.className = 'col-num';
+    label.textContent = 'Col ' + num;
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'input';
+    input.value = value || '';
+    input.placeholder = 'Column ' + num + ' name';
+
+    row.appendChild(label);
+    row.appendChild(input);
+    el.colsInputsList.appendChild(row);
+  }
+
+  function closeColsModal() {
+    el.colsModal.classList.add('hidden');
+  }
+
+  async function handleSaveColumns(e) {
+    e.preventDefault();
+    const sheetName = el.colsSheetSelect.value;
+    const inputs = Array.from(el.colsInputsList.querySelectorAll('input'));
+    const headers = inputs.map((inp) => inp.value.trim()).filter(Boolean);
+    if (!headers.length) {
+      toast('Please enter at least one column name.', 'error');
+      return;
+    }
+
+    setButtonLoading(el.colsSaveBtn, true, 'Saving...');
+    try {
+      const data = await apiPost({
+        action: 'rename_columns',
+        token: state.token,
+        sheetName: sheetName,
+        headers: headers,
+        insertHeaderRow: el.colsInsertRowChk.checked
+      });
+      if (!data.ok) {
+        toast(data.error || 'Could not rename columns.', 'error');
+        return;
+      }
+      closeColsModal();
+      toast('Column names saved for "' + sheetName + '"!', 'success');
+      await loadInventory();
+    } catch (err) {
+      toast(err.message || 'Column update failed.', 'error');
+    } finally {
+      setButtonLoading(el.colsSaveBtn, false, 'Save Column Names');
+    }
+  }
+
+  /* ==================== ADD / EDIT / MOVE ITEM OR CONTAINER MODAL ==================== */
+  function openItemModal(sheet, row, prefill, isNewContainer) {
     const sheets = (state.inventory && state.inventory.sheets) || [];
     if (!sheets.length) {
       toast('Create a storage area first.', 'error');
@@ -1137,10 +1643,13 @@
       prefill: prefill || null
     };
 
-    el.modalTitle.textContent = isEdit ? 'Edit / Move Item' : 'Add Item to Storage';
+    el.modalTitle.textContent = isEdit
+      ? 'Edit / Move Entry'
+      : isNewContainer
+      ? 'Add New Bag / Container'
+      : 'Add Item to Storage';
     el.modalDeleteBtn.classList.toggle('hidden', !isEdit);
 
-    // Populate storage area selector
     el.modalSheetSelect.innerHTML = sheets
       .map((s) => '<option value="' + escapeAttr(s.name) + '">' + escapeHtml(s.name) + '</option>')
       .join('');
@@ -1150,7 +1659,7 @@
     renderModalFields(targetSheet, isEdit ? row.values : null, prefill);
     el.itemModal.classList.remove('hidden');
 
-    const firstInput = el.modalFields.querySelector('input');
+    const firstInput = el.modalFields.querySelector('input, textarea');
     if (firstInput) firstInput.focus();
   }
 
@@ -1158,16 +1667,27 @@
     el.modalFields.innerHTML = '';
     const schema = sheet._schema || analyzeSheetSchema(sheet.headers);
 
-    // Build autocomplete suggestions from existing records
     const suggestions = {
       container: distinctSorted(state.records.map((r) => r.container)),
-      location: distinctSorted(state.records.map((r) => r.location)),
-      category: distinctSorted(state.records.map((r) => r.category)),
+      location: distinctSorted(
+        state.records
+          .map((r) => r.location)
+          .concat(['Master Bedroom', 'Guest Room', 'Store Room', 'Loft', 'Wardrobe'])
+      ),
+      category: distinctSorted(
+        state.records
+          .map((r) => r.category)
+          .concat(['Travel Bags', 'Clothes', 'Documents', 'Winter Wear', 'Electronics', 'Accessories'])
+      ),
       owner: distinctSorted(
-        state.records.map((r) => r.owner).concat(['Shrut', 'Nishith Sanghvi', 'Mom', 'Shared'])
+        state.records
+          .map((r) => r.owner)
+          .concat(['Shrut Sanghvi', 'Nishith Sanghvi', 'Jhankhana Sanghvi', 'Shared'])
       ),
       status: distinctSorted(
-        state.records.map((r) => r.status).concat(['In Storage', 'In Use', 'Packed', 'Lent Out', 'Donate'])
+        state.records
+          .map((r) => r.status)
+          .concat(['In Storage', 'In Use', 'Packed', 'Lent Out', 'Donate'])
       )
     };
 
@@ -1178,9 +1698,11 @@
       label.className = 'field-label';
       label.textContent = header;
 
-      const input = document.createElement('input');
-      input.className = 'input';
-      input.type = 'text';
+      const isLongField = idx === schema.description || idx === schema.notes;
+      const input = document.createElement(isLongField ? 'textarea' : 'input');
+      input.className = isLongField ? 'input textarea' : 'input';
+      if (!isLongField) input.type = 'text';
+      else input.rows = 3;
       input.name = 'col_' + idx;
       input.placeholder = 'Enter ' + header;
 
@@ -1194,25 +1716,26 @@
       }
       input.value = value;
 
-      // Attach datalist autocomplete if column matches known structured types
-      let listKey = '';
-      if (idx === schema.container) listKey = 'container';
-      else if (idx === schema.location) listKey = 'location';
-      else if (idx === schema.category) listKey = 'category';
-      else if (idx === schema.owner) listKey = 'owner';
-      else if (idx === schema.status) listKey = 'status';
+      if (!isLongField) {
+        let listKey = '';
+        if (idx === schema.container) listKey = 'container';
+        else if (idx === schema.location) listKey = 'location';
+        else if (idx === schema.category) listKey = 'category';
+        else if (idx === schema.owner) listKey = 'owner';
+        else if (idx === schema.status) listKey = 'status';
 
-      if (listKey && suggestions[listKey] && suggestions[listKey].length) {
-        const listId = 'dl_' + listKey + '_' + idx;
-        input.setAttribute('list', listId);
-        const dl = document.createElement('datalist');
-        dl.id = listId;
-        suggestions[listKey].forEach((opt) => {
-          const o = document.createElement('option');
-          o.value = opt;
-          dl.appendChild(o);
-        });
-        wrap.appendChild(dl);
+        if (listKey && suggestions[listKey] && suggestions[listKey].length) {
+          const listId = 'dl_' + listKey + '_' + idx;
+          input.setAttribute('list', listId);
+          const dl = document.createElement('datalist');
+          dl.id = listId;
+          suggestions[listKey].forEach((opt) => {
+            const o = document.createElement('option');
+            o.value = opt;
+            dl.appendChild(o);
+          });
+          wrap.appendChild(dl);
+        }
       }
 
       wrap.appendChild(label);
@@ -1237,8 +1760,8 @@
 
     const schema = targetSheet._schema || analyzeSheetSchema(targetSheet.headers);
     const values = targetSheet.headers.map((_, idx) => {
-      const input = el.modalFields.querySelector('input[name="col_' + idx + '"]');
-      let v = input ? input.value.trim() : '';
+      const field = el.modalFields.querySelector('[name="col_' + idx + '"]');
+      let v = field ? field.value.trim() : '';
       if (idx === schema.updated) {
         v = new Date().toISOString().slice(0, 10);
       }
@@ -1271,7 +1794,7 @@
       }
 
       if (!data.ok) {
-        toast(data.error || 'Failed to save item.', 'error');
+        toast(data.error || 'Failed to save.', 'error');
         return;
       }
 
@@ -1280,8 +1803,8 @@
         isMoved
           ? 'Moved to ' + selectedSheetName + '!'
           : isEdit
-          ? 'Item updated!'
-          : 'Item added to ' + selectedSheetName + '!',
+          ? 'Updated!'
+          : 'Added to ' + selectedSheetName + '!',
         'success'
       );
       await loadInventory();
@@ -1294,7 +1817,7 @@
 
   async function handleDeleteItem() {
     if (!state.editingContext || !state.editingContext.rowNumber) return;
-    if (!window.confirm('Delete this item from your Google Sheet?')) return;
+    if (!window.confirm('Delete this entry from your Google Sheet?')) return;
 
     setButtonLoading(el.modalDeleteBtn, true, 'Deleting...');
     try {
@@ -1305,11 +1828,11 @@
         rowNumber: state.editingContext.rowNumber
       });
       if (!data.ok) {
-        toast(data.error || 'Failed to delete item.', 'error');
+        toast(data.error || 'Failed to delete.', 'error');
         return;
       }
       closeItemModal();
-      toast('Item deleted.', 'success');
+      toast('Entry deleted.', 'success');
       await loadInventory();
     } catch (err) {
       toast(err.message || 'Delete failed.', 'error');
@@ -1321,6 +1844,7 @@
   /* ==================== NEW STORAGE AREA MODAL ==================== */
   function openAreaModal() {
     el.areaNameInput.value = '';
+    el.areaTemplateSelect.value = 'bags';
     el.areaModal.classList.remove('hidden');
     el.areaNameInput.focus();
   }
@@ -1334,12 +1858,16 @@
     const name = el.areaNameInput.value.trim();
     if (!name) return;
 
+    const tpl = el.areaTemplateSelect.value || 'bags';
+    const headers = COLUMN_TEMPLATES[tpl] || COLUMN_TEMPLATES.bags;
+
     setButtonLoading(el.areaCreateBtn, true, 'Creating...');
     try {
       const data = await apiPost({
         action: 'create_sheet',
         token: state.token,
-        name: name
+        name: name,
+        headers: headers
       });
       if (!data.ok) {
         toast(data.error || 'Could not create storage area.', 'error');
@@ -1417,6 +1945,9 @@
     el.modeButtons.forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.mode === state.storageMode);
     });
+    el.mobNavButtons.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.mobMode === state.storageMode);
+    });
   }
 
   function setViewMode(mode) {
@@ -1436,13 +1967,16 @@
     // Auth
     el.emailForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      handleRequestOtp(el.emailInput.value);
+      if (!state.selectedMember) {
+        toast('Please select your profile first.', 'error');
+        return;
+      }
+      handleRequestOtp(state.selectedMember.email);
     });
 
     el.changeEmailBtn.addEventListener('click', () => {
       el.authStepOtp.classList.add('hidden');
       el.authStepEmail.classList.remove('hidden');
-      el.emailInput.focus();
     });
 
     el.resendOtpBtn.addEventListener('click', () => handleRequestOtp(state.pendingEmail));
@@ -1484,18 +2018,24 @@
       });
     });
 
-    // Mode nav
+    // Mode nav (desktop + mobile bottom nav)
     el.modeButtons.forEach((btn) => {
       btn.addEventListener('click', () => setStorageMode(btn.dataset.mode));
     });
+    el.mobNavButtons.forEach((btn) => {
+      btn.addEventListener('click', () => setStorageMode(btn.dataset.mobMode));
+    });
+    el.mobAddBtn.addEventListener('click', () => openItemModal(null, null, null, true));
 
     // Topbar
+    el.printBtn.addEventListener('click', () => triggerPrettyPrint());
     el.refreshBtn.addEventListener('click', () => loadInventory());
-    el.addItemBtn.addEventListener('click', () => openItemModal(null, null, null));
+    el.newContainerBtn.addEventListener('click', () => openItemModal(null, null, null, true));
     el.logoutBtn.addEventListener('click', () => handleLogout());
+    el.renameColsBtn.addEventListener('click', () => openColsModal());
     el.newAreaBtn.addEventListener('click', () => openAreaModal());
 
-    // Search
+    // Search & Liked Filter
     el.searchInput.addEventListener('input', (e) => {
       state.searchQuery = e.target.value;
       el.clearSearchBtn.classList.toggle('hidden', !state.searchQuery);
@@ -1509,7 +2049,13 @@
       renderWorkspace();
     });
 
-    // Drilldown
+    el.likedFilterBtn.addEventListener('click', () => {
+      state.likedOnly = !state.likedOnly;
+      updateLikedFilterUI();
+      renderWorkspace();
+    });
+
+    // Drilldown actions
     el.drilldownBackBtn.addEventListener('click', () => {
       state.drilldown = null;
       if (window.location.hash) {
@@ -1518,28 +2064,38 @@
       renderWorkspace();
     });
 
-    el.drilldownCopyLinkBtn.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(window.location.href);
-        toast('Direct link copied! Great for sharing or QR labels.', 'success');
-      } catch (e) {
-        toast('Link: ' + window.location.href);
+    el.drilldownLikeBtn.addEventListener('click', () => {
+      if (state.drilldown && state.drilldown.type === 'container') {
+        toggleLikeContainer(state.drilldown.key);
       }
     });
 
+    el.drilldownLocationBtn.addEventListener('click', () => {
+      if (state.drilldown && state.drilldown.type === 'container') {
+        openLocationModal(state.drilldown.key);
+      }
+    });
+
+    el.drilldownDescBtn.addEventListener('click', () => {
+      if (state.drilldown && state.drilldown.type === 'container') {
+        openDescModal(state.drilldown.key);
+      }
+    });
+
+    el.drilldownPrintBtn.addEventListener('click', () => triggerPrettyPrint());
+
     el.drilldownAddBtn.addEventListener('click', () => {
-      if (!state.drilldown) return openItemModal(null, null, null);
+      if (!state.drilldown) return openItemModal(null, null, null, false);
       const prefill =
         state.drilldown.type === 'container'
           ? { container: state.drilldown.key }
           : { location: state.drilldown.key };
-      // If all items in this drilldown belong to one sheet, open that sheet
       const matching = getFilteredRecords();
       const targetSheet = matching.length ? matching[0].sheet : null;
       if (state.drilldown.type === 'container' && matching.length && matching[0].location) {
         prefill.location = matching[0].location;
       }
-      openItemModal(targetSheet, null, prefill);
+      openItemModal(targetSheet, null, prefill, false);
     });
 
     // Filters
@@ -1582,6 +2138,45 @@
       if (e.target === el.itemModal) closeItemModal();
     });
 
+    // Location Modal
+    el.locationForm.addEventListener('submit', handleSaveContainerLocation);
+    el.locationCloseBtn.addEventListener('click', closeLocationModal);
+    el.locationCancelBtn.addEventListener('click', closeLocationModal);
+    el.locationModal.addEventListener('click', (e) => {
+      if (e.target === el.locationModal) closeLocationModal();
+    });
+
+    // Description Modal
+    el.descForm.addEventListener('submit', handleSaveDescription);
+    el.descCloseBtn.addEventListener('click', closeDescModal);
+    el.descCancelBtn.addEventListener('click', closeDescModal);
+    el.descModal.addEventListener('click', (e) => {
+      if (e.target === el.descModal) closeDescModal();
+    });
+
+    // Columns Modal
+    el.colsSheetSelect.addEventListener('change', () => {
+      const sheets = (state.inventory && state.inventory.sheets) || [];
+      const s = sheets.find((sh) => sh.name === el.colsSheetSelect.value);
+      if (s) renderColInputs(s.headers);
+    });
+    el.addColInputBtn.addEventListener('click', () => {
+      const count = el.colsInputsList.querySelectorAll('.col-edit-row').length;
+      appendColInputRow('', count + 1);
+    });
+    el.colPresetBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tpl = COLUMN_TEMPLATES[btn.dataset.colPreset];
+        if (tpl) renderColInputs(tpl);
+      });
+    });
+    el.colsForm.addEventListener('submit', handleSaveColumns);
+    el.colsCloseBtn.addEventListener('click', closeColsModal);
+    el.colsCancelBtn.addEventListener('click', closeColsModal);
+    el.colsModal.addEventListener('click', (e) => {
+      if (e.target === el.colsModal) closeColsModal();
+    });
+
     // Area Modal
     el.areaForm.addEventListener('submit', handleCreateArea);
     el.areaCloseBtn.addEventListener('click', closeAreaModal);
@@ -1589,9 +2184,10 @@
     el.areaModal.addEventListener('click', (e) => {
       if (e.target === el.areaModal) closeAreaModal();
     });
-    el.presetChips.forEach((chip) => {
+    el.areaPresetChips.forEach((chip) => {
       chip.addEventListener('click', () => {
         el.areaNameInput.value = chip.dataset.preset;
+        if (chip.dataset.tpl) el.areaTemplateSelect.value = chip.dataset.tpl;
         el.areaNameInput.focus();
       });
     });
@@ -1605,6 +2201,9 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         closeItemModal();
+        closeLocationModal();
+        closeDescModal();
+        closeColsModal();
         closeAreaModal();
         closeLightbox();
       }

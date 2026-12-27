@@ -67,6 +67,10 @@ function doPost(e) {
         return jsonResponse(handleCreateSheet(body));
       case 'move_row':
         return jsonResponse(handleMoveRow(body));
+      case 'rename_columns':
+        return jsonResponse(handleRenameColumns(body));
+      case 'batch_update_cells':
+        return jsonResponse(handleBatchUpdateCells(body));
       default:
         return jsonResponse({ ok: false, error: 'Unknown action: ' + action });
     }
@@ -501,6 +505,74 @@ function handleMoveRow(body) {
   fromSheet.deleteRow(rowNumber);
 
   return { ok: true, newRowNumber: toSheet.getLastRow() };
+}
+
+function handleRenameColumns(body) {
+  const session = validateSession(body.token);
+  if (!session) {
+    return { ok: false, authError: true, error: 'Session expired. Please sign in again.' };
+  }
+
+  const sheetName = String(body.sheetName || '');
+  const headers = Array.isArray(body.headers) ? body.headers : [];
+  if (!sheetName || !headers.length) {
+    return { ok: false, error: 'Sheet name and headers are required.' };
+  }
+
+  const ss = getSpreadsheet();
+  const sheet = ss.getSheetByName(sheetName);
+  if (!sheet) {
+    return { ok: false, error: 'Sheet not found: ' + sheetName };
+  }
+
+  const cleanHeaders = headers.map(function (h, i) {
+    const t = String(h || '').trim();
+    return t || 'Column ' + (i + 1);
+  });
+
+  // If sheet had no header row yet or row 1 is data, user can pass insertHeaderRow: true
+  if (body.insertHeaderRow) {
+    sheet.insertRowBefore(1);
+  }
+
+  sheet.getRange(1, 1, 1, cleanHeaders.length).setValues([cleanHeaders]);
+  sheet.getRange(1, 1, 1, cleanHeaders.length).setFontWeight('bold');
+  sheet.setFrozenRows(1);
+
+  return { ok: true, headers: cleanHeaders };
+}
+
+function handleBatchUpdateCells(body) {
+  const session = validateSession(body.token);
+  if (!session) {
+    return { ok: false, authError: true, error: 'Session expired. Please sign in again.' };
+  }
+
+  const updates = Array.isArray(body.updates) ? body.updates : [];
+  if (!updates.length) {
+    return { ok: false, error: 'No updates provided.' };
+  }
+
+  const ss = getSpreadsheet();
+  const sheetCache = {};
+
+  updates.forEach(function (u) {
+    const sName = String(u.sheetName || '');
+    const rowNumber = Number(u.rowNumber);
+    const colIndex = Number(u.colIndex); // 1-indexed column number
+    const value = u.value !== undefined && u.value !== null ? String(u.value) : '';
+    if (!sName || !rowNumber || rowNumber < 2 || !colIndex || colIndex < 1) return;
+
+    if (!sheetCache[sName]) {
+      sheetCache[sName] = ss.getSheetByName(sName);
+    }
+    const sheet = sheetCache[sName];
+    if (!sheet) return;
+
+    sheet.getRange(rowNumber, colIndex).setValue(value);
+  });
+
+  return { ok: true, updatedCount: updates.length };
 }
 
 /* ==================== HELPERS ==================== */
