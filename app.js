@@ -91,6 +91,8 @@
     records: [],
     locationPhotos: {}, // { "cabinet k2": drivePhotoObj }
     savedLocations: [], // [{ name, photo, notes }] from Locations tab + localStorage
+    photoCache: {}, // { fileId: dataUrl }
+    photoPromises: {}, // { fileId: Promise }
     activeTab: '__ALL__',
     storageMode: localStorage.getItem(STORAGE_KEYS.STORAGE_MODE) || 'locations',
     drilldown: null, // { type: 'container' | 'location', key: string, parentLocation?: string }
@@ -1142,10 +1144,10 @@
       photoDiv.className = 'container-photo';
       if (g.photo) {
         photoDiv.innerHTML =
-          '<img loading="lazy" src="' + escapeAttr(g.photo.thumbUrl) + '" alt="' + escapeAttr(g.name) + '" />' +
+          '<img loading="lazy" referrerpolicy="no-referrer" src="' + escapeAttr(g.photo.thumbUrl) + '" alt="' + escapeAttr(g.name) + '" />' +
           '<span class="container-photo-count">' + g.records.length + ' entr' + (g.records.length === 1 ? 'y' : 'ies') + '</span>';
         const img = photoDiv.querySelector('img');
-        img.addEventListener('error', () => {
+        attachDriveImgFallback(img, g.photo.id, () => {
           img.remove();
           const ph = document.createElement('span');
           ph.className = 'container-photo-placeholder';
@@ -1333,7 +1335,7 @@
       card.innerHTML =
         (locPhoto
           ? '<div class="item-photo-wrap" style="margin:-18px -18px 8px;height:145px;border-radius:14px 14px 0 0;">' +
-            '<img loading="lazy" src="' + escapeAttr(locPhoto.thumbUrl) + '" alt="' + escapeAttr(g.name) + '" />' +
+            '<img loading="lazy" referrerpolicy="no-referrer" src="' + escapeAttr(locPhoto.thumbUrl) + '" alt="' + escapeAttr(g.name) + '" />' +
             '<span class="item-photo-badge">Cabinet Photo</span></div>'
           : '') +
         '<div class="location-head">' +
@@ -1367,9 +1369,13 @@
 
       const imgWrap = card.querySelector('.item-photo-wrap');
       if (imgWrap && locPhoto) {
+        const locImg = imgWrap.querySelector('img');
+        if (locImg) {
+          attachDriveImgFallback(locImg, locPhoto.id, () => imgWrap.classList.add('hidden'));
+        }
         imgWrap.addEventListener('click', (e) => {
           e.stopPropagation();
-          openLightbox(locPhoto.largeUrl, locPhoto.viewUrl, g.name);
+          openLightbox(locPhoto.largeUrl, locPhoto.viewUrl, g.name, locPhoto.id);
         });
       }
 
@@ -1423,12 +1429,12 @@
         const photoWrap = document.createElement('div');
         photoWrap.className = 'item-photo-wrap';
         photoWrap.innerHTML =
-          '<img loading="lazy" src="' + escapeAttr(rec.photo.thumbUrl) + '" alt="Item photo" />' +
+          '<img loading="lazy" referrerpolicy="no-referrer" src="' + escapeAttr(rec.photo.thumbUrl) + '" alt="Item photo" />' +
           '<span class="item-photo-badge">Drive Photo</span>';
         const img = photoWrap.querySelector('img');
-        img.addEventListener('error', () => photoWrap.classList.add('hidden'));
+        attachDriveImgFallback(img, rec.photo.id, () => photoWrap.classList.add('hidden'));
         photoWrap.addEventListener('click', () => {
-          openLightbox(rec.photo.largeUrl, rec.photo.viewUrl, rec.title);
+          openLightbox(rec.photo.largeUrl, rec.photo.viewUrl, rec.title, rec.photo.id);
         });
         card.appendChild(photoWrap);
       }
@@ -1563,16 +1569,18 @@
           const thumb = document.createElement('img');
           thumb.className = 'table-thumb';
           thumb.loading = 'lazy';
+          thumb.referrerPolicy = 'no-referrer';
           thumb.src = 'https://drive.google.com/thumbnail?id=' + driveId + '&sz=w200';
           thumb.alt = 'Drive preview';
           thumb.addEventListener('click', () => {
             openLightbox(
               'https://drive.google.com/thumbnail?id=' + driveId + '&sz=w1200',
               link || 'https://drive.google.com/file/d/' + driveId + '/view',
-              row.values[0] || sheet.name
+              row.values[0] || sheet.name,
+              driveId
             );
           });
-          thumb.addEventListener('error', () => {
+          attachDriveImgFallback(thumb, driveId, () => {
             td.innerHTML =
               '<a href="' + escapeAttr(link || val) + '" target="_blank" rel="noopener">Open Drive ↗</a>';
           });
@@ -2418,8 +2426,64 @@
     return all.length ? all[0] : null;
   }
 
-  function openLightbox(imgUrl, driveUrl, caption) {
-    el.lightboxImg.src = imgUrl;
+  async function fetchDrivePhotoViaProxy(fileId) {
+    if (!fileId) return '';
+    if (state.photoCache[fileId]) return state.photoCache[fileId];
+    if (!state.photoPromises[fileId]) {
+      state.photoPromises[fileId] = apiPost({
+        action: 'get_photo',
+        token: state.token,
+        fileId: fileId
+      })
+        .then((res) => {
+          if (res && res.ok && res.dataUrl) {
+            state.photoCache[fileId] = res.dataUrl;
+            return res.dataUrl;
+          }
+          return '';
+        })
+        .catch(() => '')
+        .finally(() => {
+          delete state.photoPromises[fileId];
+        });
+    }
+    return state.photoPromises[fileId];
+  }
+
+  function attachDriveImgFallback(imgEl, fileId, onFinalFail) {
+    if (!imgEl || !fileId) return;
+    if (state.photoCache[fileId]) {
+      imgEl.src = state.photoCache[fileId];
+      return;
+    }
+    let triedProxy = false;
+    imgEl.addEventListener('error', async () => {
+      if (triedProxy) {
+        if (onFinalFail) onFinalFail();
+        return;
+      }
+      triedProxy = true;
+      const dataUrl = await fetchDrivePhotoViaProxy(fileId);
+      if (dataUrl) {
+        imgEl.src = dataUrl;
+      } else if (onFinalFail) {
+        onFinalFail();
+      }
+    });
+  }
+
+  function openLightbox(imgUrl, driveUrl, caption, fileId) {
+    el.lightboxImg.referrerPolicy = 'no-referrer';
+    el.lightboxImg.src = (fileId && state.photoCache[fileId]) || imgUrl;
+    if (fileId && !state.photoCache[fileId]) {
+      el.lightboxImg.onerror = async () => {
+        el.lightboxImg.onerror = null;
+        const dataUrl = await fetchDrivePhotoViaProxy(fileId);
+        if (dataUrl) el.lightboxImg.src = dataUrl;
+      };
+    } else {
+      el.lightboxImg.onerror = null;
+    }
     el.lightboxDriveLink.href = driveUrl;
     el.lightboxCaption.textContent = caption || '';
     el.lightboxModal.classList.remove('hidden');

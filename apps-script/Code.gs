@@ -73,6 +73,8 @@ function doPost(e) {
         return jsonResponse(handleBatchUpdateCells(body));
       case 'upload_photo':
         return jsonResponse(handleUploadPhoto(body));
+      case 'get_photo':
+        return jsonResponse(handleGetPhoto(body));
       case 'add_location':
         return jsonResponse(handleSaveLocation(body));
       case 'save_location':
@@ -588,6 +590,42 @@ function handleUploadPhoto(body) {
     url: 'https://drive.google.com/file/d/' + fileId + '/view?usp=drivesdk',
     thumbUrl: 'https://drive.google.com/thumbnail?id=' + fileId + '&sz=w600'
   };
+}
+
+function handleGetPhoto(body) {
+  const session = validateSession(body.token);
+  if (!session) {
+    return { ok: false, authError: true, error: 'Session expired. Please sign in again.' };
+  }
+
+  const fileId = String(body.fileId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{10,}$/.test(fileId)) {
+    return { ok: false, error: 'Invalid file ID.' };
+  }
+
+  try {
+    const file = DriveApp.getFileById(fileId);
+    let blob = null;
+    try {
+      blob = file.getThumbnail();
+    } catch (e) {
+      blob = null;
+    }
+    if (!blob) {
+      blob = file.getBlob();
+    }
+    const mime = blob.getContentType() || 'image/jpeg';
+    const b64 = Utilities.base64Encode(blob.getBytes());
+    return {
+      ok: true,
+      dataUrl: 'data:' + mime + ';base64,' + b64
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err && err.message ? err.message : 'Could not load photo.'
+    };
+  }
 }
 
 function handleSaveLocation(body) {
