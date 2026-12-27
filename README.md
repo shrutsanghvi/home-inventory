@@ -3,7 +3,7 @@
 Fast, private-sheet-backed Home Inventory web app hosted on **GitHub Pages**, protected by **Email OTP Authentication** via **Google Apps Script**.
 
 ## Authorized Family Emails
-- `snsnsanghvi@gmail.com` — Shrut (Admin)
+- `snssanghvi@gmail.com` — Shrut (Admin)
 - `drnssjns@gmail.com` — Nishith Sanghvi
 - `drjnsnss@gmail.com` — Mom
 
@@ -17,7 +17,7 @@ Because your Google Sheet is private and sending OTP emails requires a secure ba
 4. Press **Ctrl+S** to save.
 5. Click **Deploy → New deployment**:
    - **Select type:** Web app
-   - **Execute as:** Me (`snsnsanghvi@gmail.com`)
+   - **Execute as:** Me (`snssanghvi@gmail.com`)
    - **Who has access:** Anyone
 6. Click **Deploy** and authorize Gmail (`MailApp`) & Google Sheets (`SpreadsheetApp`) when prompted.
 7. Copy the generated **Web App URL** (ends with `/exec`).

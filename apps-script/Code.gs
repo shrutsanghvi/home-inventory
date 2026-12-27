@@ -6,7 +6,7 @@
  * 1. Open your Google Sheet -> Extensions -> Apps Script
  * 2. Paste this entire file into Code.gs and Save
  * 3. Click Deploy -> New deployment -> Web app
- *    - Execute as: Me (snsnsanghvi@gmail.com)
+ *    - Execute as: Me (snssanghvi@gmail.com)
  *    - Who has access: Anyone
  * 4. Copy the Web App URL (ends with /exec) into config.js on GitHub Pages
  */
@@ -14,7 +14,7 @@
 const SPREADSHEET_ID = '15MhQqAx-BNrNj8bvvFnr9iu1Tr4yl8uHASv4CKmEurY';
 
 const ALLOWED_USERS = {
-  'snsnsanghvi@gmail.com': { name: 'Shrut', role: 'Admin' },
+  'snssanghvi@gmail.com': { name: 'Shrut', role: 'Admin' },
   'drnssjns@gmail.com': { name: 'Nishith Sanghvi', role: 'Family' },
   'drjnsnss@gmail.com': { name: 'Mom', role: 'Family' }
 };
@@ -63,6 +63,10 @@ function doPost(e) {
         return jsonResponse(handleUpdateRow(body));
       case 'delete_row':
         return jsonResponse(handleDeleteRow(body));
+      case 'create_sheet':
+        return jsonResponse(handleCreateSheet(body));
+      case 'move_row':
+        return jsonResponse(handleMoveRow(body));
       default:
         return jsonResponse({ ok: false, error: 'Unknown action: ' + action });
     }
@@ -425,6 +429,78 @@ function handleDeleteRow(body) {
 
   sheet.deleteRow(rowNumber);
   return { ok: true };
+}
+
+function handleCreateSheet(body) {
+  const session = validateSession(body.token);
+  if (!session) {
+    return { ok: false, authError: true, error: 'Session expired. Please sign in again.' };
+  }
+
+  const name = String(body.name || '').trim();
+  if (!name) {
+    return { ok: false, error: 'Storage area name is required.' };
+  }
+
+  const ss = getSpreadsheet();
+  if (ss.getSheetByName(name)) {
+    return { ok: false, error: 'A tab named "' + name + '" already exists.' };
+  }
+
+  const defaultHeaders = [
+    'Item Name',
+    'Bag / Container',
+    'Room / Location',
+    'Category',
+    'Qty',
+    'Owner',
+    'Status',
+    'Photo / Drive Link',
+    'Notes',
+    'Last Updated'
+  ];
+  const headers =
+    Array.isArray(body.headers) && body.headers.length ? body.headers : defaultHeaders;
+
+  const sheet = ss.insertSheet(name);
+  sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+  sheet.setFrozenRows(1);
+
+  return {
+    ok: true,
+    sheetName: name,
+    gid: sheet.getSheetId(),
+    headers: headers
+  };
+}
+
+function handleMoveRow(body) {
+  const session = validateSession(body.token);
+  if (!session) {
+    return { ok: false, authError: true, error: 'Session expired. Please sign in again.' };
+  }
+
+  const fromSheetName = String(body.fromSheet || '');
+  const toSheetName = String(body.toSheet || '');
+  const rowNumber = Number(body.rowNumber);
+  const values = Array.isArray(body.values) ? body.values : [];
+
+  if (!fromSheetName || !toSheetName || !rowNumber || rowNumber < 2) {
+    return { ok: false, error: 'Invalid move parameters.' };
+  }
+
+  const ss = getSpreadsheet();
+  const fromSheet = ss.getSheetByName(fromSheetName);
+  const toSheet = ss.getSheetByName(toSheetName);
+  if (!fromSheet || !toSheet) {
+    return { ok: false, error: 'Source or destination tab not found.' };
+  }
+
+  toSheet.appendRow(values);
+  fromSheet.deleteRow(rowNumber);
+
+  return { ok: true, newRowNumber: toSheet.getLastRow() };
 }
 
 /* ==================== HELPERS ==================== */

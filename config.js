@@ -12,7 +12,7 @@ window.HOME_INVENTORY_CONFIG = {
     'https://docs.google.com/spreadsheets/d/15MhQqAx-BNrNj8bvvFnr9iu1Tr4yl8uHASv4CKmEurY/edit',
 
   FAMILY_MEMBERS: [
-    { name: 'Shrut', email: 'snsnsanghvi@gmail.com', initials: 'SS' },
+    { name: 'Shrut', email: 'snssanghvi@gmail.com', initials: 'SS' },
     { name: 'Nishith Sanghvi', email: 'drnssjns@gmail.com', initials: 'NS' },
     { name: 'Mom', email: 'drjnsnss@gmail.com', initials: 'JM' }
   ]

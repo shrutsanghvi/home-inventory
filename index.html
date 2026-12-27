@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0b1120" />
-  <title>Home Inventory — Sanghvi Family</title>
+  <title>Home Storage — Sanghvi Family</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -16,13 +16,13 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <!-- ==================== SETUP VIEW (when APPS_SCRIPT_URL not set) ==================== -->
+  <!-- ==================== SETUP VIEW ==================== -->
   <main id="setup-view" class="auth-shell hidden">
     <section class="card auth-card setup-card">
       <div class="brand-header">
-        <div class="brand-icon" aria-hidden="true">🧳</div>
+        <div class="brand-icon" aria-hidden="true">🏠</div>
         <div>
-          <h1>Connect Home Inventory</h1>
+          <h1>Connect Home Storage</h1>
           <p class="muted">One-time 60-second Google Apps Script setup</p>
         </div>
       </div>
@@ -46,7 +46,7 @@
         </li>
         <li>
           Click <strong>Deploy &rarr; New deployment &rarr; Web app</strong>, set
-          <em>Execute as: Me</em> and <em>Who has access: Anyone</em>, then authorize Gmail &amp; Sheets.
+          <em>Execute as: Me (snssanghvi@gmail.com)</em> and <em>Who has access: Anyone</em>, then authorize Gmail &amp; Sheets.
         </li>
         <li>Paste the Web App URL (ending in <code>/exec</code>) below:</li>
       </ol>
@@ -63,8 +63,7 @@
         <button class="btn btn-primary" type="submit">Save &amp; Continue</button>
       </form>
       <p class="hint">
-        Tip: To enable this automatically for all family members on every device, commit this URL in
-        <code>config.js</code> or share the link with <code>?api=YOUR_URL</code>.
+        Tip: Commit this URL in <code>config.js</code> or share the link with <code>?api=YOUR_URL</code> so all family members get instant access.
       </p>
     </section>
   </main>
@@ -73,14 +72,13 @@
   <main id="auth-view" class="auth-shell hidden">
     <section class="card auth-card">
       <div class="brand-header">
-        <div class="brand-icon" aria-hidden="true">🧳</div>
+        <div class="brand-icon" aria-hidden="true">🏠</div>
         <div>
-          <h1>Home Inventory</h1>
+          <h1>Home Storage</h1>
           <p class="muted">Sanghvi Family &bull; Email OTP Access</p>
         </div>
       </div>
 
-      <!-- Step 1: Select/Enter Email -->
       <div id="auth-step-email">
         <p class="section-label">Select your profile</p>
         <div id="family-pills" class="family-grid"></div>
@@ -101,7 +99,6 @@
         </form>
       </div>
 
-      <!-- Step 2: Enter OTP -->
       <div id="auth-step-otp" class="hidden">
         <div class="otp-banner">
           <span>Code sent to <strong id="otp-email-display"></strong></span>
@@ -139,13 +136,13 @@
     </section>
   </main>
 
-  <!-- ==================== APP VIEW (Inventory Dashboard) ==================== -->
+  <!-- ==================== APP VIEW (Home Storage System) ==================== -->
   <div id="app-view" class="app-shell hidden">
     <header class="topbar">
       <div class="topbar-left">
-        <div class="brand-icon sm" aria-hidden="true">🧳</div>
+        <div class="brand-icon sm" aria-hidden="true">🏠</div>
         <div>
-          <h1 id="spreadsheet-title" class="topbar-title">Home Inventory</h1>
+          <h1 id="spreadsheet-title" class="topbar-title">Home Storage</h1>
           <p id="sync-status" class="topbar-sub">Synced with Google Sheets</p>
         </div>
       </div>
@@ -165,32 +162,71 @@
     </header>
 
     <main class="container">
-      <!-- Controls Bar -->
-      <section class="controls-bar">
+      <!-- KPI Overview Cards -->
+      <section id="kpi-strip" class="kpi-grid"></section>
+
+      <!-- Primary Storage Mode Navigation + Search -->
+      <section class="workspace-toolbar">
+        <div class="mode-nav" role="tablist" aria-label="Storage views">
+          <button id="mode-containers-btn" class="mode-btn active" type="button" data-mode="containers">
+            🧳 Bags &amp; Containers
+          </button>
+          <button id="mode-locations-btn" class="mode-btn" type="button" data-mode="locations">
+            📍 Rooms &amp; Locations
+          </button>
+          <button id="mode-items-btn" class="mode-btn" type="button" data-mode="items">
+            📦 All Items
+          </button>
+        </div>
+
         <div class="search-wrap">
           <span class="search-icon" aria-hidden="true">⌕</span>
           <input
             id="search-input"
             class="input search-input"
             type="search"
-            placeholder="Search bags, items, rooms, notes..."
+            placeholder="Where is it? Search any item, bag, room, owner..."
             autocomplete="off"
           />
           <button id="clear-search-btn" class="clear-btn hidden" type="button" aria-label="Clear search">&times;</button>
         </div>
+      </section>
 
-        <div class="control-group">
-          <select id="filter-select" class="input select-input hidden" aria-label="Filter items"></select>
+      <!-- Storage Areas (Sheet Tabs) + Add Area -->
+      <section class="tabs-row">
+        <nav id="tabs-bar" class="tabs-bar" aria-label="Storage areas"></nav>
+        <button id="new-area-btn" class="btn btn-secondary btn-sm" type="button" title="Create a new structured Room or Storage Area tab in Google Sheets">
+          + New Area
+        </button>
+      </section>
 
-          <div class="view-toggle" role="group" aria-label="Layout view">
-            <button id="view-cards-btn" class="toggle-btn active" type="button" title="Card view">Cards</button>
-            <button id="view-table-btn" class="toggle-btn" type="button" title="Table view">Table</button>
+      <!-- Drilldown Breadcrumb (shown when inside a Bag or Location) -->
+      <section id="drilldown-bar" class="drilldown-bar hidden">
+        <div class="drilldown-left">
+          <button id="drilldown-back-btn" class="btn btn-secondary btn-sm" type="button">&larr; Back</button>
+          <div>
+            <h2 id="drilldown-title" class="drilldown-title"></h2>
+            <p id="drilldown-sub" class="drilldown-sub"></p>
           </div>
+        </div>
+        <div class="drilldown-actions">
+          <button id="drilldown-copy-link-btn" class="btn btn-ghost btn-sm" type="button">🔗 Copy Link</button>
+          <button id="drilldown-add-btn" class="btn btn-primary btn-sm" type="button">+ Add Here</button>
         </div>
       </section>
 
-      <!-- Sheet Tabs -->
-      <nav id="tabs-bar" class="tabs-bar" aria-label="Inventory tabs"></nav>
+      <!-- Secondary Filters (All Items / Drilldown) -->
+      <section id="filters-bar" class="filters-bar hidden">
+        <select id="filter-location" class="input select-input hidden" aria-label="Filter by location"></select>
+        <select id="filter-container" class="input select-input hidden" aria-label="Filter by bag or container"></select>
+        <select id="filter-category" class="input select-input hidden" aria-label="Filter by category"></select>
+        <select id="filter-owner" class="input select-input hidden" aria-label="Filter by owner"></select>
+
+        <div id="layout-toggle" class="view-toggle" role="group" aria-label="Item layout">
+          <button id="view-cards-btn" class="toggle-btn active" type="button">Cards</button>
+          <button id="view-table-btn" class="toggle-btn" type="button">Table</button>
+        </div>
+      </section>
 
       <!-- Stats Strip -->
       <div id="stats-strip" class="stats-strip"></div>
@@ -208,19 +244,19 @@
       <!-- Empty State -->
       <div id="empty-state" class="empty-state hidden">
         <div class="empty-icon">📦</div>
-        <h3>No matching items</h3>
-        <p class="muted">Try a different search or add a new item to this tab.</p>
+        <h3 id="empty-title">No matching items</h3>
+        <p id="empty-sub" class="muted">Try a different search or add a new item.</p>
       </div>
 
-      <!-- Cards Container -->
-      <section id="cards-container" class="cards-grid"></section>
-
-      <!-- Table Container -->
+      <!-- Main Dynamic Content -->
+      <section id="containers-view" class="containers-grid hidden"></section>
+      <section id="locations-view" class="locations-grid hidden"></section>
+      <section id="cards-container" class="cards-grid hidden"></section>
       <section id="table-container" class="table-wrap hidden"></section>
     </main>
   </div>
 
-  <!-- ==================== ADD / EDIT MODAL ==================== -->
+  <!-- ==================== ADD / EDIT ITEM MODAL ==================== -->
   <div id="item-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <div class="modal card">
       <div class="modal-header">
@@ -228,12 +264,58 @@
         <button id="modal-close-btn" class="icon-btn" type="button" aria-label="Close">&times;</button>
       </div>
       <form id="item-form" class="stack-sm">
+        <div id="modal-sheet-row" class="stack-sm">
+          <label class="field-label" for="modal-sheet-select">Storage Area (Sheet Tab)</label>
+          <select id="modal-sheet-select" class="input"></select>
+        </div>
+
         <div id="modal-fields" class="modal-fields"></div>
+
         <div class="modal-footer">
           <button id="modal-delete-btn" class="btn btn-danger btn-sm hidden" type="button">Delete</button>
           <div class="modal-footer-right">
             <button id="modal-cancel-btn" class="btn btn-ghost btn-sm" type="button">Cancel</button>
             <button id="modal-save-btn" class="btn btn-primary btn-sm" type="submit">Save</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== NEW STORAGE AREA MODAL ==================== -->
+  <div id="area-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="area-modal-title">
+    <div class="modal card">
+      <div class="modal-header">
+        <h2 id="area-modal-title">Create Storage Area</h2>
+        <button id="area-close-btn" class="icon-btn" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form id="area-form" class="stack-md">
+        <p class="muted">
+          Creates a new structured tab in your Google Sheet with standard Home Storage columns
+          (Item Name, Bag / Container, Room / Location, Category, Qty, Owner, Status, Photo / Drive Link, Notes, Last Updated).
+        </p>
+        <div class="stack-sm">
+          <label class="field-label" for="area-name-input">Area / Room Name</label>
+          <input
+            id="area-name-input"
+            class="input"
+            type="text"
+            placeholder="e.g., Travel Bags, Master Wardrobe, Store Room, Electronics"
+            required
+          />
+        </div>
+        <div class="preset-chips">
+          <button type="button" class="chip-btn" data-preset="Travel Bags">Travel Bags</button>
+          <button type="button" class="chip-btn" data-preset="Wardrobe">Wardrobe</button>
+          <button type="button" class="chip-btn" data-preset="Store Room">Store Room</button>
+          <button type="button" class="chip-btn" data-preset="Electronics">Electronics</button>
+          <button type="button" class="chip-btn" data-preset="Documents">Documents</button>
+          <button type="button" class="chip-btn" data-preset="Kitchen">Kitchen</button>
+        </div>
+        <div class="modal-footer">
+          <div class="modal-footer-right">
+            <button id="area-cancel-btn" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+            <button id="area-create-btn" class="btn btn-primary btn-sm" type="submit">Create Area</button>
           </div>
         </div>
       </form>
