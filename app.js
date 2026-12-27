@@ -2087,6 +2087,7 @@
             const res = await apiPost({
               action: 'upload_photo',
               token: state.token,
+              folder: sheet.name,
               base64: compressed.dataUrl,
               mimeType: 'image/jpeg',
               fileName: prefix + Date.now() + '.jpg'
@@ -2782,6 +2783,7 @@
         const res = await apiPost({
           action: 'upload_photo',
           token: state.token,
+          folder: 'Locations & Cabinets',
           base64: compressed.dataUrl,
           mimeType: 'image/jpeg',
           fileName: locPrefix + '-' + Date.now() + '.jpg'

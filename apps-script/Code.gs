@@ -79,6 +79,11 @@ function doPost(e) {
         return jsonResponse(handleSaveLocation(body));
       case 'save_location':
         return jsonResponse(handleSaveLocation(body));
+      case 'organize_drive':
+        if (!validateSession(body.token)) {
+          return jsonResponse({ ok: false, authError: true, error: 'Session expired. Please sign in again.' });
+        }
+        return jsonResponse(setupHomeStorageDriveInternal());
       default:
         return jsonResponse({ ok: false, error: 'Unknown action: ' + action });
     }
@@ -555,6 +560,139 @@ function handleRenameColumns(body) {
   return { ok: true, headers: cleanHeaders };
 }
 
+function getOrCreateSubfolder(parent, name) {
+  const it = parent.getFoldersByName(name);
+  return it.hasNext() ? it.next() : parent.createFolder(name);
+}
+
+function getOrCreateRootFolder() {
+  const it = DriveApp.getFoldersByName('Home Storage');
+  return it.hasNext() ? it.next() : DriveApp.createFolder('Home Storage');
+}
+
+/**
+ * Run this ONCE from the Apps Script editor (Select "setupHomeStorageDrive" -> Run)
+ * Creates:
+ *   Home Storage/
+ *     ├── Locations & Cabinets/
+ *     ├── Bags/
+ *     ├── Clothes/
+ *     └── Documents/
+ * Moves your Google Sheet + all existing bag & cabinet photos into the right folders,
+ * and shares "Home Storage" (Viewer) with Nishith & Mom.
+ */
+function setupHomeStorageDrive() {
+  const result = setupHomeStorageDriveInternal();
+  Logger.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+function setupHomeStorageDriveInternal() {
+  const root = getOrCreateRootFolder();
+  const locationsFolder = getOrCreateSubfolder(root, 'Locations & Cabinets');
+  const bagsFolder = getOrCreateSubfolder(root, 'Bags');
+  getOrCreateSubfolder(root, 'Clothes');
+  getOrCreateSubfolder(root, 'Documents');
+
+  // Share root folder with Nishith & Mom (Viewer access)
+  ['drnssjns@gmail.com', 'drjnsnss@gmail.com'].forEach(function (email) {
+    try {
+      root.addViewer(email);
+    } catch (e) {
+      // Already shared or external restriction
+    }
+  });
+
+  // Move the Google Sheet into Home Storage/
+  let movedSheet = false;
+  try {
+    const ssFile = DriveApp.getFileById(SPREADSHEET_ID);
+    ssFile.moveTo(root);
+    movedSheet = true;
+  } catch (e) {
+    // Ignore if already in root or permission error
+  }
+
+  // Scan the sheet for all Drive file links and organize them into Bags/ or Locations & Cabinets/
+  const ss = getSpreadsheet();
+  const movedBags = [];
+  const movedLocations = [];
+  const seenIds = {};
+
+  ss.getSheets().forEach(function (sheet) {
+    const lastRow = sheet.getLastRow();
+    const lastCol = sheet.getLastColumn();
+    if (lastRow === 0 || lastCol === 0) return;
+
+    const range = sheet.getRange(1, 1, lastRow, lastCol);
+    const displayValues = range.getDisplayValues();
+    const richTextValues = range.getRichTextValues();
+    const isLocationsSheet = /^locations$/i.test(sheet.getName());
+    let inPhotoFooter = false;
+
+    for (let r = 0; r < displayValues.length; r++) {
+      const rowVals = displayValues[r];
+      const firstNonEmpty = rowVals.map(function (v) { return String(v || '').trim(); }).filter(Boolean)[0] || '';
+      if (/^(cabinet\s*photos|location\s*photos|room\s*photos)$/i.test(firstNonEmpty)) {
+        inPhotoFooter = true;
+        continue;
+      }
+
+      const targetFolder = (isLocationsSheet || inPhotoFooter) ? locationsFolder : bagsFolder;
+
+      for (let c = 0; c < rowVals.length; c++) {
+        const urls = [];
+        try {
+          const rt = richTextValues[r][c];
+          if (rt && rt.getLinkUrl()) urls.push(rt.getLinkUrl());
+        } catch (e) {}
+        const strVal = String(rowVals[c] || '');
+        const match = strVal.match(/https?:\/\/[^\s]+/i);
+        if (match) urls.push(match[0]);
+
+        urls.forEach(function (u) {
+          const id = extractDriveIdFromUrl(u);
+          if (!id || seenIds[id] || id === SPREADSHEET_ID) return;
+          seenIds[id] = true;
+          try {
+            const f = DriveApp.getFileById(id);
+            f.moveTo(targetFolder);
+            if (targetFolder.getId() === locationsFolder.getId()) {
+              movedLocations.push(f.getName());
+            } else {
+              movedBags.push(f.getName());
+            }
+          } catch (e) {
+            // Skip files not owned by user or inaccessible
+          }
+        });
+      }
+    }
+  });
+
+  return {
+    ok: true,
+    rootFolderUrl: root.getUrl(),
+    movedSheet: movedSheet,
+    movedBagPhotos: movedBags.length,
+    movedLocationPhotos: movedLocations.length
+  };
+}
+
+function extractDriveIdFromUrl(url) {
+  if (!url) return '';
+  const patterns = [
+    /drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]{10,})/,
+    /drive\.google\.com\/open\?id=([a-zA-Z0-9_-]{10,})/,
+    /drive\.google\.com\/uc\?(?:export=[^&]+&)?id=([a-zA-Z0-9_-]{10,})/
+  ];
+  for (let i = 0; i < patterns.length; i++) {
+    const m = String(url).match(patterns[i]);
+    if (m && m[1]) return m[1];
+  }
+  return '';
+}
+
 function handleUploadPhoto(body) {
   const session = validateSession(body.token);
   if (!session) {
@@ -563,15 +701,20 @@ function handleUploadPhoto(body) {
 
   const base64Data = String(body.base64 || '').replace(/^data:[^;]+;base64,/, '');
   const mimeType = String(body.mimeType || 'image/jpeg');
-  const fileName = String(body.fileName || ('bag-photo-' + Date.now() + '.jpg')).replace(/[^a-zA-Z0-9._-]/g, '_');
+  const fileName = String(body.fileName || ('photo-' + Date.now() + '.jpg')).replace(/[^a-zA-Z0-9._-]/g, '_');
+  const folderHint = String(body.folder || 'Bags').trim();
 
   if (!base64Data) {
     return { ok: false, error: 'No image data provided.' };
   }
 
-  const folderName = 'Home Storage Photos';
-  const folders = DriveApp.getFoldersByName(folderName);
-  const folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(folderName);
+  const root = getOrCreateRootFolder();
+  let subName = 'Bags';
+  if (/location|cabinet|room/i.test(folderHint)) subName = 'Locations & Cabinets';
+  else if (/cloth|wardrobe/i.test(folderHint)) subName = 'Clothes';
+  else if (/doc/i.test(folderHint)) subName = 'Documents';
+
+  const folder = getOrCreateSubfolder(root, subName);
 
   const bytes = Utilities.base64Decode(base64Data);
   const blob = Utilities.newBlob(bytes, mimeType, fileName);
