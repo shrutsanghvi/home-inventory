@@ -74,7 +74,9 @@ function doPost(e) {
       case 'upload_photo':
         return jsonResponse(handleUploadPhoto(body));
       case 'add_location':
-        return jsonResponse(handleAddLocation(body));
+        return jsonResponse(handleSaveLocation(body));
+      case 'save_location':
+        return jsonResponse(handleSaveLocation(body));
       default:
         return jsonResponse({ ok: false, error: 'Unknown action: ' + action });
     }
@@ -588,12 +590,13 @@ function handleUploadPhoto(body) {
   };
 }
 
-function handleAddLocation(body) {
+function handleSaveLocation(body) {
   const session = validateSession(body.token);
   if (!session) {
     return { ok: false, authError: true, error: 'Session expired. Please sign in again.' };
   }
 
+  const originalName = String(body.originalName || '').trim();
   const name = String(body.name || '').trim();
   const photoUrl = String(body.photoUrl || '').trim();
   const notes = String(body.notes || '').trim();
@@ -610,23 +613,30 @@ function handleAddLocation(body) {
     locSheet.setFrozenRows(1);
   }
 
-  // Prevent duplicate location names (case-insensitive)
+  const targetMatch = (originalName || name).toLowerCase();
   const lastRow = locSheet.getLastRow();
+  const nowDate = new Date().toISOString().slice(0, 10);
+
   if (lastRow >= 2) {
-    const existing = locSheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues();
+    const existing = locSheet.getRange(2, 1, lastRow - 1, 4).getDisplayValues();
     for (let i = 0; i < existing.length; i++) {
-      if (String(existing[i][0] || '').trim().toLowerCase() === name.toLowerCase()) {
-        return { ok: false, error: 'Location "' + name + '" already exists.' };
+      if (String(existing[i][0] || '').trim().toLowerCase() === targetMatch) {
+        locSheet.getRange(i + 2, 1, 1, 4).setValues([[name, photoUrl, notes, existing[i][3] || nowDate]]);
+        return {
+          ok: true,
+          updated: true,
+          location: { name: name, photoUrl: photoUrl, notes: notes }
+        };
       }
     }
   }
 
-  const createdAt = new Date().toISOString().slice(0, 10);
-  locSheet.appendRow([name, photoUrl, notes, createdAt]);
+  locSheet.appendRow([name, photoUrl, notes, nowDate]);
 
   return {
     ok: true,
-    location: { name: name, photoUrl: photoUrl, notes: notes, createdAt: createdAt }
+    updated: false,
+    location: { name: name, photoUrl: photoUrl, notes: notes, createdAt: nowDate }
   };
 }
 

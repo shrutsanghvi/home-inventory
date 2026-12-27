@@ -101,6 +101,7 @@
     viewMode: localStorage.getItem(STORAGE_KEYS.VIEW_MODE) || 'cards',
     editingContext: null,
     locationEditContainer: null,
+    editingLocationOriginalName: null,
     descEditContext: null
   };
 
@@ -150,6 +151,7 @@
     drilldownBackBtn: document.getElementById('drilldown-back-btn'),
     drilldownTitle: document.getElementById('drilldown-title'),
     drilldownSub: document.getElementById('drilldown-sub'),
+    drilldownEditLocBtn: document.getElementById('drilldown-edit-loc-btn'),
     drilldownLikeBtn: document.getElementById('drilldown-like-btn'),
     drilldownLocationBtn: document.getElementById('drilldown-location-btn'),
     drilldownDescBtn: document.getElementById('drilldown-desc-btn'),
@@ -217,6 +219,7 @@
     colPresetBtns: Array.from(document.querySelectorAll('[data-col-preset]')),
 
     newLocModal: document.getElementById('new-location-modal'),
+    newLocModalTitle: document.getElementById('new-loc-modal-title'),
     newLocForm: document.getElementById('new-loc-form'),
     newLocNameInput: document.getElementById('new-loc-name-input'),
     newLocPhotoInput: document.getElementById('new-loc-photo-input'),
@@ -1021,6 +1024,7 @@
         ? filtered.length + ' entr' + (filtered.length === 1 ? 'y' : 'ies') + (locs.length ? ' • Located in ' + locs.join(', ') : '')
         : filtered.length + ' entr' + (filtered.length === 1 ? 'y' : 'ies') + ' across ' + bags.length + ' bag(s)';
 
+      el.drilldownEditLocBtn.classList.toggle('hidden', isContainer);
       el.drilldownLikeBtn.classList.toggle('hidden', !isContainer);
       el.drilldownLocationBtn.classList.toggle('hidden', !isContainer);
       el.drilldownDescBtn.classList.toggle('hidden', !isContainer);
@@ -1347,7 +1351,19 @@
               ? '<span class="preview-chip more">+' + (g.containers.size - 5) + ' more</span>'
               : '') +
             '</div>'
-          : '<p class="muted" style="margin:0;font-size:0.8rem;">Empty location — tap to add bags here</p>');
+          : '<p class="muted" style="margin:0;font-size:0.8rem;">Empty location — tap to add bags here</p>') +
+        '<div class="container-quick-actions" style="margin-top:auto;">' +
+        '<button type="button" class="mini-btn edit-loc-card-btn">📷 Edit / Photo</button>' +
+        '<span class="mini-btn primary">Open →</span>' +
+        '</div>';
+
+      const editLocBtn = card.querySelector('.edit-loc-card-btn');
+      if (editLocBtn) {
+        editLocBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openNewLocationModal(g.name);
+        });
+      }
 
       const imgWrap = card.querySelector('.item-photo-wrap');
       if (imgWrap && locPhoto) {
@@ -2221,29 +2237,52 @@
     }
   }
 
-  /* ==================== CREATE NEW LOCATION MODAL ==================== */
-  function openNewLocationModal() {
-    el.newLocNameInput.value = '';
-    el.newLocPhotoInput.value = '';
-    el.newLocNotesInput.value = '';
-    el.newLocPhotoPreview.src = '';
-    el.newLocPhotoPreview.classList.add('hidden');
+  /* ==================== CREATE / EDIT LOCATION MODAL ==================== */
+  function openNewLocationModal(existingName) {
+    const isEdit = Boolean(existingName);
+    state.editingLocationOriginalName = isEdit ? existingName : null;
+
+    const saved = isEdit
+      ? state.savedLocations.find((l) => l.name.toLowerCase() === existingName.toLowerCase())
+      : null;
+    const existingPhoto = isEdit ? state.locationPhotos[existingName.toLowerCase()] : null;
+
+    el.newLocModalTitle.textContent = isEdit ? 'Edit Location — ' + existingName : 'Add New Location';
+    el.newLocSaveBtn.textContent = isEdit ? 'Save Location' : 'Add Location';
+    el.newLocNameInput.value = isEdit ? existingName : '';
+    el.newLocPhotoInput.value = existingPhoto ? existingPhoto.viewUrl : '';
+    el.newLocNotesInput.value = saved && saved.notes ? saved.notes : '';
+
+    if (existingPhoto) {
+      el.newLocPhotoPreview.src = existingPhoto.thumbUrl;
+      el.newLocPhotoPreview.classList.remove('hidden');
+    } else {
+      el.newLocPhotoPreview.src = '';
+      el.newLocPhotoPreview.classList.add('hidden');
+    }
+
     el.newLocModal.classList.remove('hidden');
-    el.newLocNameInput.focus();
+    if (isEdit) {
+      el.newLocPhotoInput.focus();
+    } else {
+      el.newLocNameInput.focus();
+    }
   }
 
   function closeNewLocationModal() {
     el.newLocModal.classList.add('hidden');
+    state.editingLocationOriginalName = null;
   }
 
   async function handleCreateNewLocation(e) {
     e.preventDefault();
+    const originalName = state.editingLocationOriginalName;
     const name = el.newLocNameInput.value.trim();
     const photoUrl = el.newLocPhotoInput.value.trim();
     const notes = el.newLocNotesInput.value.trim();
     if (!name) return;
 
-    setButtonLoading(el.newLocSaveBtn, true, 'Adding...');
+    setButtonLoading(el.newLocSaveBtn, true, 'Saving...');
     try {
       const photoId = extractDriveFileId(photoUrl);
       const photoObj = photoId
@@ -2255,10 +2294,11 @@
           }
         : null;
 
-      // Save to Google Sheet "Locations" tab (shared across all family members)
+      // Save/update in Google Sheet "Locations" tab (shared across all family members)
       const data = await apiPost({
-        action: 'add_location',
+        action: 'save_location',
         token: state.token,
+        originalName: originalName || '',
         name: name,
         photoUrl: photoUrl,
         notes: notes
@@ -2267,28 +2307,30 @@
       if (!data.ok && /unknown action/i.test(String(data.error || ''))) {
         // Graceful fallback to localStorage if user hasn't redeployed Code.gs yet
         const list = safeJsonParse(localStorage.getItem(STORAGE_KEYS.CUSTOM_LOCATIONS)) || [];
-        if (!list.some((l) => l.name.toLowerCase() === name.toLowerCase())) {
-          list.push({ name: name, photo: photoObj, notes: notes });
-          localStorage.setItem(STORAGE_KEYS.CUSTOM_LOCATIONS, JSON.stringify(list));
-        }
+        const matchKey = (originalName || name).toLowerCase();
+        const idx = list.findIndex((l) => l.name.toLowerCase() === matchKey);
+        const entry = { name: name, photo: photoObj, notes: notes };
+        if (idx >= 0) list[idx] = entry;
+        else list.push(entry);
+        localStorage.setItem(STORAGE_KEYS.CUSTOM_LOCATIONS, JSON.stringify(list));
         closeNewLocationModal();
-        toast('Location "' + name + '" added!', 'success');
+        toast('Location "' + name + '" saved!', 'success');
         await loadInventory();
         return;
       }
 
       if (!data.ok) {
-        toast(data.error || 'Could not add location.', 'error');
+        toast(data.error || 'Could not save location.', 'error');
         return;
       }
 
       closeNewLocationModal();
-      toast('Location "' + name + '" added to Home Storage!', 'success');
+      toast(originalName ? 'Location "' + name + '" updated!' : 'Location "' + name + '" added!', 'success');
       await loadInventory();
     } catch (err) {
-      toast(err.message || 'Failed to add location.', 'error');
+      toast(err.message || 'Failed to save location.', 'error');
     } finally {
-      setButtonLoading(el.newLocSaveBtn, false, 'Add Location');
+      setButtonLoading(el.newLocSaveBtn, false, originalName ? 'Save Location' : 'Add Location');
     }
   }
 
@@ -2529,6 +2571,12 @@
         }
       }
       renderWorkspace();
+    });
+
+    el.drilldownEditLocBtn.addEventListener('click', () => {
+      if (state.drilldown && state.drilldown.type === 'location') {
+        openNewLocationModal(state.drilldown.key);
+      }
     });
 
     el.drilldownLikeBtn.addEventListener('click', () => {
