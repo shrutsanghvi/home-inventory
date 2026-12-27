@@ -6,14 +6,14 @@
  */
 window.HOME_INVENTORY_CONFIG = {
   // Example: "https://script.google.com/macros/s/AKfycb.../exec"
-  APPS_SCRIPT_URL: '',
+  APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyl24z9d7QA71mEk38FoVVPlLTs-9GKIIFChTHiA8Bru4LDizoyRsqffDaW3GhK5JJi/exec',
 
   SPREADSHEET_URL:
     'https://docs.google.com/spreadsheets/d/15MhQqAx-BNrNj8bvvFnr9iu1Tr4yl8uHASv4CKmEurY/edit',
 
   FAMILY_MEMBERS: [
-    { name: 'Shrut', email: 'snssanghvi@gmail.com', initials: 'SS' },
+    { name: 'Shrut Sanghvi', email: 'snssanghvi@gmail.com', initials: 'SS' },
     { name: 'Nishith Sanghvi', email: 'drnssjns@gmail.com', initials: 'NS' },
-    { name: 'Mom', email: 'drjnsnss@gmail.com', initials: 'JM' }
+    { name: 'Jhankhana Sanghvi', email: 'drjnsnss@gmail.com', initials: 'JM' }
   ]
 };
