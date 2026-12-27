@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>Home Inventory — Sanghvi Family</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-glow"></div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- ==================== SETUP VIEW (when APPS_SCRIPT_URL not set) ==================== -->
+  <main id="setup-view" class="auth-shell hidden">
+    <section class="card auth-card setup-card">
+      <div class="brand-header">
+        <div class="brand-icon" aria-hidden="true">🧳</div>
+        <div>
+          <h1>Connect Home Inventory</h1>
+          <p class="muted">One-time 60-second Google Apps Script setup</p>
+        </div>
+      </div>
+
+      <ol class="setup-steps">
+        <li>
+          Open your
+          <a id="setup-sheet-link" href="#" target="_blank" rel="noopener">Google Sheet</a>
+          &rarr; <strong>Extensions &rarr; Apps Script</strong>.
+        </li>
+        <li>
+          Replace the editor code with our backend script:
+          <div class="inline-actions">
+            <button id="copy-script-btn" class="btn btn-secondary btn-sm" type="button">
+              Copy Code.gs
+            </button>
+            <a href="apps-script/Code.gs" target="_blank" class="btn btn-ghost btn-sm">
+              View Code.gs
+            </a>
+          </div>
+        </li>
+        <li>
+          Click <strong>Deploy &rarr; New deployment &rarr; Web app</strong>, set
+          <em>Execute as: Me</em> and <em>Who has access: Anyone</em>, then authorize Gmail &amp; Sheets.
+        </li>
+        <li>Paste the Web App URL (ending in <code>/exec</code>) below:</li>
+      </ol>
+
+      <form id="setup-form" class="stack-sm">
+        <label class="field-label" for="api-url-input">Apps Script Web App URL</label>
+        <input
+          id="api-url-input"
+          class="input"
+          type="url"
+          placeholder="https://script.google.com/macros/s/.../exec"
+          required
+        />
+        <button class="btn btn-primary" type="submit">Save &amp; Continue</button>
+      </form>
+      <p class="hint">
+        Tip: To enable this automatically for all family members on every device, commit this URL in
+        <code>config.js</code> or share the link with <code>?api=YOUR_URL</code>.
+      </p>
+    </section>
+  </main>
+
+  <!-- ==================== AUTH VIEW (Email OTP) ==================== -->
+  <main id="auth-view" class="auth-shell hidden">
+    <section class="card auth-card">
+      <div class="brand-header">
+        <div class="brand-icon" aria-hidden="true">🧳</div>
+        <div>
+          <h1>Home Inventory</h1>
+          <p class="muted">Sanghvi Family &bull; Email OTP Access</p>
+        </div>
+      </div>
+
+      <!-- Step 1: Select/Enter Email -->
+      <div id="auth-step-email">
+        <p class="section-label">Select your profile</p>
+        <div id="family-pills" class="family-grid"></div>
+
+        <form id="email-form" class="stack-sm">
+          <label class="field-label" for="email-input">Email address</label>
+          <input
+            id="email-input"
+            class="input"
+            type="email"
+            autocomplete="email"
+            placeholder="you@gmail.com"
+            required
+          />
+          <button id="send-otp-btn" class="btn btn-primary" type="submit">
+            Send 6-Digit OTP
+          </button>
+        </form>
+      </div>
+
+      <!-- Step 2: Enter OTP -->
+      <div id="auth-step-otp" class="hidden">
+        <div class="otp-banner">
+          <span>Code sent to <strong id="otp-email-display"></strong></span>
+          <button id="change-email-btn" class="link-btn" type="button">Change</button>
+        </div>
+
+        <form id="otp-form" class="stack-md">
+          <div class="otp-inputs" id="otp-inputs" role="group" aria-label="6-digit verification code">
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-box" autocomplete="one-time-code" aria-label="Digit 1" />
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Digit 2" />
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Digit 3" />
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Digit 4" />
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Digit 5" />
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Digit 6" />
+          </div>
+
+          <button id="verify-otp-btn" class="btn btn-primary" type="submit">
+            Verify &amp; Sign In
+          </button>
+
+          <div class="resend-row">
+            <span class="muted">Didn't receive it?</span>
+            <button id="resend-otp-btn" class="link-btn" type="button" disabled>
+              Resend in 30s
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="auth-footer">
+        <button id="open-setup-from-auth" class="link-btn muted-link" type="button">
+          Configure API Endpoint
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== APP VIEW (Inventory Dashboard) ==================== -->
+  <div id="app-view" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-icon sm" aria-hidden="true">🧳</div>
+        <div>
+          <h1 id="spreadsheet-title" class="topbar-title">Home Inventory</h1>
+          <p id="sync-status" class="topbar-sub">Synced with Google Sheets</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <span id="user-badge" class="user-badge"></span>
+        <button id="refresh-btn" class="btn btn-secondary btn-sm" type="button" title="Refresh from Google Sheet">
+          ↻ Sync
+        </button>
+        <button id="add-item-btn" class="btn btn-primary btn-sm" type="button">
+          + Add Item
+        </button>
+        <button id="logout-btn" class="btn btn-ghost btn-sm" type="button">
+          Sign out
+        </button>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Controls Bar -->
+      <section class="controls-bar">
+        <div class="search-wrap">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input
+            id="search-input"
+            class="input search-input"
+            type="search"
+            placeholder="Search bags, items, rooms, notes..."
+            autocomplete="off"
+          />
+          <button id="clear-search-btn" class="clear-btn hidden" type="button" aria-label="Clear search">&times;</button>
+        </div>
+
+        <div class="control-group">
+          <select id="filter-select" class="input select-input hidden" aria-label="Filter items"></select>
+
+          <div class="view-toggle" role="group" aria-label="Layout view">
+            <button id="view-cards-btn" class="toggle-btn active" type="button" title="Card view">Cards</button>
+            <button id="view-table-btn" class="toggle-btn" type="button" title="Table view">Table</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sheet Tabs -->
+      <nav id="tabs-bar" class="tabs-bar" aria-label="Inventory tabs"></nav>
+
+      <!-- Stats Strip -->
+      <div id="stats-strip" class="stats-strip"></div>
+
+      <!-- Loading Skeleton -->
+      <div id="loading-state" class="skeleton-grid hidden">
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+      </div>
+
+      <!-- Empty State -->
+      <div id="empty-state" class="empty-state hidden">
+        <div class="empty-icon">📦</div>
+        <h3>No matching items</h3>
+        <p class="muted">Try a different search or add a new item to this tab.</p>
+      </div>
+
+      <!-- Cards Container -->
+      <section id="cards-container" class="cards-grid"></section>
+
+      <!-- Table Container -->
+      <section id="table-container" class="table-wrap hidden"></section>
+    </main>
+  </div>
+
+  <!-- ==================== ADD / EDIT MODAL ==================== -->
+  <div id="item-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal card">
+      <div class="modal-header">
+        <h2 id="modal-title">Add Item</h2>
+        <button id="modal-close-btn" class="icon-btn" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form id="item-form" class="stack-sm">
+        <div id="modal-fields" class="modal-fields"></div>
+        <div class="modal-footer">
+          <button id="modal-delete-btn" class="btn btn-danger btn-sm hidden" type="button">Delete</button>
+          <div class="modal-footer-right">
+            <button id="modal-cancel-btn" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+            <button id="modal-save-btn" class="btn btn-primary btn-sm" type="submit">Save</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== PHOTO LIGHTBOX MODAL ==================== -->
+  <div id="lightbox-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="lightbox-content">
+      <button id="lightbox-close-btn" class="lightbox-close" type="button" aria-label="Close">&times;</button>
+      <img id="lightbox-img" src="" alt="Inventory item preview" />
+      <div class="lightbox-bar">
+        <span id="lightbox-caption" class="muted"></span>
+        <a id="lightbox-drive-link" href="#" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">
+          Open in Google Drive ↗
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
