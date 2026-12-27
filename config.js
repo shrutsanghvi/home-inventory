@@ -6,7 +6,7 @@
  */
 window.HOME_INVENTORY_CONFIG = {
   // Example: "https://script.google.com/macros/s/AKfycb.../exec"
-  APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyl24z9d7QA71mEk38FoVVPlLTs-9GKIIFChTHiA8Bru4LDizoyRsqffDaW3GhK5JJi/exec',
+  APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyvkmiZYV66WAb_6fJIqHzOzFv1IG2La7ZqjnOvX7StKcJcKfMIqdfiPcWgmfBBESxL/exec',
 
   SPREADSHEET_URL:
     'https://docs.google.com/spreadsheets/d/15MhQqAx-BNrNj8bvvFnr9iu1Tr4yl8uHASv4CKmEurY/edit',
